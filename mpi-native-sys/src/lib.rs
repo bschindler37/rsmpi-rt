@@ -107,8 +107,6 @@ mod tests {
     #[test]
     fn stubs_panic_with_a_typed_payload_and_are_counted() {
         let cases = stub_cases! {
-            // `MPI_Abort` is refused on purpose.
-            "Abort" => MPI_Abort(0, 1),
             // Neighbours of `MPI_Allreduce`.
             "PROD_fn" => RSMPI_PROD_fn(),
             "LAND_fn" => RSMPI_LAND_fn(),

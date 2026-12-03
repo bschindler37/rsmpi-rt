@@ -20,6 +20,13 @@ accessor. `Communicator::get_name` no longer reads an uninitialized buffer (a bu
 upstream rsmpi). The scenario
 script additionally checks that the loaded library exports every carried symbol.
 
+`MPI_Abort` is now an intentional, documented refusal under a host-owned MPI in the
+`mpi-native-sys-backend`: when the MPI library was already in the process at the first lookup it
+panics with `UnsupportedMpiCall` and is counted by `stub_hits()`, as before. When the backend
+loaded the library itself (the standalone path) it is the real call, which ends the whole job.
+`tests/native_abort.rs` checks both under `mpiexec`; `libc` is a new dev-dependency of the root
+crate for it. The README lists the intentional refusals in one place.
+
 ## 0.9.0
 
 **Breaking.** The MPItrampoline/MPIwrapper backend is removed: the `mpi-rt-sys-backend` feature

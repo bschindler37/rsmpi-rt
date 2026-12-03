@@ -24,24 +24,29 @@ MPIEXEC="${MPIEXEC:-mpiexec}"
 
 cargo test -p mpi-native-sys
 
-# The test binary's path comes from cargo's JSON messages: the `executable` field of the
-# compiler artifact of the `native_collectives` test target.
-messages=$(cargo test --no-default-features --features mpi-native-sys-backend \
-  --test native_collectives --no-run --message-format=json)
-if command -v jq >/dev/null 2>&1; then
-  binary=$(printf '%s\n' "${messages}" | jq -r \
-    'select(.reason == "compiler-artifact" and .target.name == "native_collectives" and .executable != null) | .executable' |
-    tail -n 1)
-else
-  binary=$(printf '%s\n' "${messages}" |
-    grep '"name":"native_collectives"' |
-    sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' |
-    tail -n 1)
-fi
-if [ -z "${binary}" ] || [ ! -x "${binary}" ]; then
-  echo "could not find the native_collectives test binary (got: '${binary}')" >&2
-  exit 1
-fi
+# A test binary's path comes from cargo's JSON messages: the `executable` field of the
+# compiler artifact of the named test target.
+find_binary() {
+  messages=$(cargo test --no-default-features --features mpi-native-sys-backend \
+    --test "$1" --no-run --message-format=json)
+  if command -v jq >/dev/null 2>&1; then
+    found=$(printf '%s\n' "${messages}" | jq -r --arg n "$1" \
+      'select(.reason == "compiler-artifact" and .target.name == $n and .executable != null) | .executable' |
+      tail -n 1)
+  else
+    found=$(printf '%s\n' "${messages}" |
+      grep "\"name\":\"$1\"" |
+      sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' |
+      tail -n 1)
+  fi
+  if [ -z "${found}" ] || [ ! -x "${found}" ]; then
+    echo "could not find the $1 test binary (got: '${found}')" >&2
+    exit 1
+  fi
+  printf '%s' "${found}"
+}
+
+binary=$(find_binary native_collectives)
 echo "scenario binary: ${binary}"
 echo "launcher: ${MPIEXEC}; MPI_NATIVE_LIB=${MPI_NATIVE_LIB:-<unset>}; RSMPI_NATIVE_EXPECT_FAMILY=${RSMPI_NATIVE_EXPECT_FAMILY:-<unset>}"
 
@@ -59,3 +64,55 @@ echo "native scenarios passed on 2 and 4 ranks"
 
 # Symbol guard: every carried thunk must be exported by the library the scenarios loaded.
 ci/check-native-symbols.sh "${log}"
+
+# `MPI_Abort` scenarios (tests/native_abort.rs), each run under a timeout so an abort that
+# fails to stop the ranks fails the job instead of hanging it.
+TIMEOUT=$(command -v timeout || command -v gtimeout || true)
+if [ -z "${TIMEOUT}" ]; then
+  echo "neither timeout nor gtimeout found" >&2
+  exit 1
+fi
+abort_binary=$(find_binary native_abort)
+fail() {
+  echo "native_abort: $1" >&2
+  cat "${log}" >&2
+  exit 1
+}
+skipped() {
+  grep -q '^no MPI library found (' "${log}" &&
+    grep -q '); skipping the native abort scenarios$' "${log}"
+}
+
+# host: the library is loaded before the backend looks; MPI_Abort must be refused and the job
+# must go on. Every rank exits 0 and reports it.
+echo "--- ${MPIEXEC} -n 2 native_abort host"
+rc=0
+"${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${abort_binary}" host >"${log}" 2>&1 || rc=$?
+cat "${log}"
+if skipped; then
+  echo "no MPI library found; skipping the abort scenarios"
+  exit 0
+fi
+[ "${rc}" -eq 0 ] || fail "host mode exited ${rc}, expected 0"
+[ "$(grep -c ': MPI_Abort refused, collectives after it ok$' "${log}")" -eq 2 ] ||
+  fail "host mode: both ranks must report the refusal and the later collectives"
+
+# standalone: the call is real. The job must be torn down by the launcher's own abort report,
+# not by a panic or a crash, and no rank may get past the call.
+echo "--- ${MPIEXEC} -n 2 native_abort standalone"
+rc=0
+"${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${abort_binary}" standalone >"${log}" 2>&1 || rc=$?
+cat "${log}"
+[ "${rc}" -ne 0 ] || fail "standalone mode exited 0: MPI_Abort did not stop the job"
+[ "${rc}" -ne 124 ] || fail "standalone mode timed out: MPI_Abort did not stop the job"
+grep -q '^rank 0: about to abort with errorcode 7$' "${log}" ||
+  fail "standalone mode: rank 0 never reached the call"
+! grep -q 'survived' "${log}" || fail "standalone mode: a rank survived MPI_Abort"
+! grep -Eq 'panicked|UnsupportedMpiCall' "${log}" ||
+  fail "standalone mode: a panic, not the launcher, ended the job"
+# The launcher's abort report, not our own marker line, must name MPI_Abort and the code.
+grep -v '^rank 0: about to abort' "${log}" | grep -qi 'mpi_abort' ||
+  fail "standalone mode: no launcher abort report naming MPI_Abort"
+grep -v '^rank 0: about to abort' "${log}" | grep -Eqi '(errorcode|MPI_COMM_WORLD,) 7' ||
+  fail "standalone mode: the launcher's abort report does not show errorcode 7"
+echo "native abort scenarios passed (host refused, standalone aborted)"
