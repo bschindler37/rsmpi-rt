@@ -243,7 +243,7 @@ impl<'a, D: ?Sized, S: Scope<'a>> Request<'a, D, S> {
     /// 3.7.3
     pub fn test(self) -> Result<Status, Self> {
         unsafe {
-            let mut status = MaybeUninit::uninit();
+            let mut status = MaybeUninit::zeroed();
             let mut request = self.as_raw();
 
             let (_, flag) =
@@ -272,7 +272,7 @@ impl<'a, D: ?Sized, S: Scope<'a>> Request<'a, D, S> {
     /// 3.7.3
     pub fn test_with_data(self) -> Result<(Status, &'a D), Self> {
         unsafe {
-            let mut status = MaybeUninit::uninit();
+            let mut status = MaybeUninit::zeroed();
             let mut request = self.as_raw();
 
             let (_, flag) =
@@ -593,7 +593,7 @@ impl<'a, D: ?Sized> RequestCollection<'a, D> {
         let (req, data, _) = unsafe { req.into_raw() };
         self.requests.push(req);
         self.data.push(Some(data));
-        self.statuses.push(MaybeUninit::<MPI_Status>::uninit());
+        self.statuses.push(MaybeUninit::<MPI_Status>::zeroed());
         self.indices.push(0);
         i
     }

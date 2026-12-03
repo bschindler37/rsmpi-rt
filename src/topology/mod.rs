@@ -31,6 +31,7 @@ use conv::ConvUtil;
 #[cfg(not(msmpi))]
 use crate::Tag;
 use crate::{
+    assert_mpi_success,
     attribute::CommAttribute,
     datatype::traits::*,
     ffi,
@@ -849,7 +850,7 @@ impl<C: ?Sized + Communicator> AnyCommunicator for C {
     fn get_attr<A: CommAttribute>(&self) -> Option<&A> {
         let key = A::get_key();
         let (val, flag) = unsafe {
-            let mut ptr: MaybeUninit<*mut A> = MaybeUninit::uninit();
+            let mut ptr: MaybeUninit<*mut A> = MaybeUninit::zeroed();
             let (_, flag) = with_uninitialized(|flag| {
                 ffi::MPI_Comm_get_attr(
                     self.as_raw(),
@@ -1238,9 +1239,12 @@ pub trait Group: AsRaw<Raw = MPI_Group> {
         Self: Sized,
     {
         unsafe {
-            let (_, translated) = with_uninitialized(|translated| {
+            let (rc, translated) = with_uninitialized(|translated| {
                 ffi::MPI_Group_translate_ranks(self.as_raw(), 1, &rank, other.as_raw(), translated)
             });
+            // An out-of-range `rank` fails with `MPI_ERR_RANK` under `MPI_ERRORS_RETURN`, and MPICH
+            // then leaves `translated` unwritten. Zero would read as the valid rank 0, so panic.
+            assert_mpi_success(rc, "MPI_Group_translate_ranks");
             if translated == ffi::RSMPI_UNDEFINED_fn() {
                 None
             } else {

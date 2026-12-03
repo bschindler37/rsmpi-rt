@@ -199,27 +199,49 @@ pub use crate::topology::Rank;
 /// without incurring allocation in the common case.
 type IntArray = smallvec::SmallVec<[c_int; 8]>;
 
+/// Calls `f` with a pointer to an output value and returns the value with `f`'s result.
+///
+/// The value starts zero-filled, not uninitialized: with `MPI_ERRORS_RETURN` an MPI call that
+/// fails may write nothing, and `assume_init` on an unwritten value is undefined behaviour. The
+/// result then reads as zero / a null handle. Callers that need to tell failure from success must
+/// check the return code themselves.
+///
+/// # Safety
+///
+/// `U` must be a C type for which all-zero bytes are a valid value: `c_int` and the other plain
+/// integers (`MPI_Aint`, `MPI_Count`), MPI handles (an `int` in MPICH and the native backend, a
+/// pointer or a pointer newtype in Open MPI) and `MPI_Status`. Never use it for generic user
+/// types (enums, `bool`, references, ...). A marker trait would enforce this, but the handle
+/// types are aliases in some backends and newtypes in others, so one impl list cannot cover both.
 unsafe fn with_uninitialized<F, U, R>(f: F) -> (R, U)
 where
     F: FnOnce(*mut U) -> R,
 {
-    let mut uninitialized = MaybeUninit::uninit();
-    let res = f(uninitialized.as_mut_ptr());
-    (res, uninitialized.assume_init())
+    let mut output = MaybeUninit::zeroed();
+    let res = f(output.as_mut_ptr());
+    (res, output.assume_init())
 }
 
+/// Like [`with_uninitialized`] with two output values; the same contract applies to both.
 unsafe fn with_uninitialized2<F, U1, U2, R>(f: F) -> (R, U1, U2)
 where
     F: FnOnce(*mut U1, *mut U2) -> R,
 {
-    let mut uninitialized1 = MaybeUninit::uninit();
-    let mut uninitialized2 = MaybeUninit::uninit();
-    let res = f(uninitialized1.as_mut_ptr(), uninitialized2.as_mut_ptr());
-    (
-        res,
-        uninitialized1.assume_init(),
-        uninitialized2.assume_init(),
-    )
+    let mut output1 = MaybeUninit::zeroed();
+    let mut output2 = MaybeUninit::zeroed();
+    let res = f(output1.as_mut_ptr(), output2.as_mut_ptr());
+    (res, output1.assume_init(), output2.assume_init())
+}
+
+/// Panics, naming the MPI function and the error code, when `rc` is not `MPI_SUCCESS`.
+///
+/// Used where the output is a generic user type that cannot be zero-filled, so an output that
+/// MPI did not write must never be read. A panic is the only defined outcome there: the public
+/// signatures cannot carry an error.
+fn assert_mpi_success(rc: c_int, function: &str) {
+    if rc != ffi::RSMPI_SUCCESS_fn() {
+        panic!("{function} failed with MPI error code {rc}");
+    }
 }
 
 /// Errors

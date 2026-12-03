@@ -49,6 +49,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("immediate_probe", immediate_probe),
     ("all_to_all_varcount", all_to_all_varcount),
     ("generated_thunks", generated_thunks),
+    ("errors_return", errors_return),
 ];
 
 fn main() {
@@ -484,4 +485,52 @@ fn generated_thunks(comm: &SimpleCommunicator) {
         let mut ex = 0i32;
         comm.exclusive_scan_into(&1, &mut ex, SystemOperation::sum());
     }
+}
+
+/// A host that sets `MPI_ERRORS_RETURN` (mpi4py and MPI.jl both do by default) makes failing MPI
+/// calls return an error code and possibly write nothing. The safe layer used to read such
+/// unwritten outputs (`assume_init`); it now starts from zeroed outputs.
+///
+/// The scenario works on a communicator of its own, freed on return, so no other scenario ever
+/// sees a non-fatal handler. A probe with an invalid tag fails with `MPI_ERR_TAG` on the
+/// communicator; the safe call then returns `None` (its `flag` reads as zero). This shows the
+/// error path is reached and its result is defined; it cannot observe the old uninitialized read.
+fn errors_return(comm: &SimpleCommunicator) {
+    const INVALID_TAG: i32 = -5;
+    let dup = comm.duplicate();
+    check(
+        unsafe { ffi::MPI_Comm_set_errhandler(dup.as_raw(), ffi::RSMPI_ERRORS_RETURN()) },
+        "MPI_Comm_set_errhandler",
+    );
+
+    // The raw call must fail, otherwise the safe call below proves nothing.
+    let (mut flag, mut status): (Count, std::mem::MaybeUninit<ffi::MPI_Status>) =
+        (-1, std::mem::MaybeUninit::zeroed());
+    let rc = unsafe {
+        ffi::MPI_Iprobe(
+            ffi::RSMPI_ANY_SOURCE(),
+            INVALID_TAG,
+            dup.as_raw(),
+            &mut flag,
+            status.as_mut_ptr(),
+        )
+    };
+    assert_ne!(
+        rc,
+        ffi::RSMPI_SUCCESS(),
+        "probe with an invalid tag must fail"
+    );
+
+    // The same failing call through the safe API: a defined `None`, not an uninitialized read.
+    assert!(
+        dup.any_process()
+            .immediate_probe_with_tag(INVALID_TAG)
+            .is_none(),
+        "failed probe reports no message"
+    );
+
+    // The communicator still works after the failed calls.
+    let mut sum = 0i32;
+    dup.all_reduce_into(&1, &mut sum, SystemOperation::sum());
+    assert_eq!(sum, dup.size(), "all_reduce after the error path");
 }
