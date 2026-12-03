@@ -79,8 +79,8 @@ fail() {
   exit 1
 }
 skipped() {
-  grep -q '^no MPI library found (' "${log}" &&
-    grep -q '); skipping the native abort scenarios$' "${log}"
+  grep -aq '^no MPI library found (' "${log}" &&
+    grep -aq '); skipping the native abort scenarios$' "${log}"
 }
 
 # host: the library is loaded before the backend looks; MPI_Abort must be refused and the job
@@ -94,7 +94,7 @@ if skipped; then
   exit 0
 fi
 [ "${rc}" -eq 0 ] || fail "host mode exited ${rc}, expected 0"
-[ "$(grep -c ': MPI_Abort refused, collectives after it ok$' "${log}")" -eq 2 ] ||
+[ "$(grep -ac ': MPI_Abort refused, collectives after it ok$' "${log}")" -eq 2 ] ||
   fail "host mode: both ranks must report the refusal and the later collectives"
 
 # standalone: the call is real. The job must be torn down by the launcher's own abort report,
@@ -105,14 +105,14 @@ rc=0
 cat "${log}"
 [ "${rc}" -ne 0 ] || fail "standalone mode exited 0: MPI_Abort did not stop the job"
 [ "${rc}" -ne 124 ] || fail "standalone mode timed out: MPI_Abort did not stop the job"
-grep -q '^rank 0: about to abort with errorcode 7$' "${log}" ||
+grep -aq '^rank 0: about to abort with errorcode 7$' "${log}" ||
   fail "standalone mode: rank 0 never reached the call"
-! grep -q 'survived' "${log}" || fail "standalone mode: a rank survived MPI_Abort"
-! grep -Eq 'panicked|UnsupportedMpiCall' "${log}" ||
+! grep -aq 'survived' "${log}" || fail "standalone mode: a rank survived MPI_Abort"
+! grep -aEq 'panicked|UnsupportedMpiCall' "${log}" ||
   fail "standalone mode: a panic, not the launcher, ended the job"
 # The launcher's abort report, not our own marker line, must name MPI_Abort and the code.
-grep -v '^rank 0: about to abort' "${log}" | grep -qi 'mpi_abort' ||
+grep -av '^rank 0: about to abort' "${log}" | grep -aqi 'mpi_abort' ||
   fail "standalone mode: no launcher abort report naming MPI_Abort"
-grep -v '^rank 0: about to abort' "${log}" | grep -Eqi '(errorcode|MPI_COMM_WORLD,) 7' ||
+grep -av '^rank 0: about to abort' "${log}" | grep -aEqi '(errorcode:? |MPI_COMM_WORLD, )7\b' ||
   fail "standalone mode: the launcher's abort report does not show errorcode 7"
 echo "native abort scenarios passed (host refused, standalone aborted)"

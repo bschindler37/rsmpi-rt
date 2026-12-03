@@ -12,7 +12,7 @@
 //! * `standalone`: the backend loads the library (`ffi::loader::standalone()`), MPI is
 //!   initialized, and rank 0 calls `MPI_Abort(MPI_COMM_WORLD, 7)` while the other ranks wait in
 //!   a barrier. The launcher must tear the job down with its own abort report; a `survived`
-//!   line means the call returned or did not stop the job.
+//!   line means a rank was still running 30 s after the call, so the job was not stopped.
 //!
 //! `MPI_NATIVE_LIB` and `RSMPI_NATIVE_EXPECT_FAMILY` behave as in `native_collectives`.
 
@@ -164,7 +164,13 @@ fn standalone(comm: &SimpleCommunicator, rank: i32) {
         println!("rank 0: about to abort with errorcode {ERRORCODE}");
         let _ = std::io::stdout().flush();
         let rc = unsafe { ffi::MPI_Abort(ffi::RSMPI_COMM_WORLD(), ERRORCODE) };
-        println!("rank 0: survived: abort returned {rc}");
+        // MPICH's `MPI_Abort` can return before the launcher kills the rank, so a return is not
+        // a failure. A rank that is still alive after a grace period, long enough for any
+        // launcher to act and shorter than the script's timeout, is.
+        println!("rank 0: abort returned {rc}, waiting for the launcher");
+        let _ = std::io::stdout().flush();
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        println!("rank 0: survived: still running 30 s after MPI_Abort");
     } else {
         comm.barrier();
         println!("rank {rank}: survived: barrier passed");
