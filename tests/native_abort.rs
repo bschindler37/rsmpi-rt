@@ -28,6 +28,11 @@ use mpi::{collective::SystemOperation, ffi, topology::SimpleCommunicator, traits
 
 const ERRORCODE: i32 = 7;
 
+/// The one line `ci/run-native-scenarios.sh` accepts as "no MPI library here, skip". It is
+/// matched exactly, and only when no `MPI library:` record was printed and no family is
+/// expected.
+const SKIP_MARKER: &str = "NATIVE-ABORT-SKIPPED: no MPI library found";
+
 fn main() {
     let mode = std::env::args().nth(1).unwrap_or_default();
     if mode != "host" && mode != "standalone" {
@@ -50,7 +55,8 @@ fn main() {
     } {
         Ok(library) => library,
         Err(error) if error.is_not_found() && expected_family.is_none() => {
-            println!("no MPI library found ({error}); skipping the native abort scenarios");
+            println!("no MPI library found ({error})");
+            println!("{SKIP_MARKER}");
             return;
         }
         Err(error) => panic!("{error}"),

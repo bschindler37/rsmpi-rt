@@ -78,9 +78,12 @@ fail() {
   cat "${log}" >&2
   exit 1
 }
+# The only skip: the scenario's dedicated marker line, matched exactly (tests/native_abort.rs
+# `SKIP_MARKER`), with no `MPI library:` record in the log and no family expected.
 skipped() {
-  grep -aq '^no MPI library found (' "${log}" &&
-    grep -aq '); skipping the native abort scenarios$' "${log}"
+  [ -z "${RSMPI_NATIVE_EXPECT_FAMILY:-}" ] &&
+    ! grep -aq '^MPI library: ' "${log}" &&
+    grep -aqxF 'NATIVE-ABORT-SKIPPED: no MPI library found' "${log}"
 }
 
 # host: the library is loaded before the backend looks; MPI_Abort must be refused and the job

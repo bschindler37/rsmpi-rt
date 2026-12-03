@@ -167,7 +167,7 @@ mod real_abort {
 /// `MPI_Abort` terminates every process of the job, so a Rust library inside a host (MPI.jl,
 /// mpi4py) must not call it on the host's behalf. When the MPI library was already loaded in
 /// the process at its first lookup, this panics with [`crate::UnsupportedMpiCall`] and counts
-/// as a stub hit ([`crate::stub_hits`]), like every other refusal. When [`crate::loader::standalone`]
+/// as a stub hit ([`crate::stub_hits`]), like a stub. When [`crate::loader::standalone`]
 /// loaded the library itself there is no host to protect and this is the real call.
 pub unsafe fn MPI_Abort(comm: MPI_Comm, errorcode: c_int) -> c_int {
     if crate::loader::host_owned() {
