@@ -71,13 +71,20 @@ symbol witness). An MPI outside the supported families fails with a named error 
 passing foreign handles. There is no wrapper fallback: MPItrampoline support was removed in 0.9.0
 (`mpi-rt-sys 0.1.0` stays on crates.io).
 
-Only a carried subset of MPI is real (initialization, communicator queries, blocking send,
-matched probe/receive, error strings, and the collectives `MPI_Allreduce`, `MPI_Bcast`,
-`MPI_Allgather`, `MPI_Alltoallv` and `MPI_Iprobe`; `MPI_Allreduce` carries the predefined
-operations `MPI_MIN`, `MPI_MAX` and `MPI_SUM`, so `RSMPI_PROD` and the other ops are stubs).
-Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
-increments `mpi_native_sys::stub_hits()`. `ci/run-native-scenarios.sh` runs the carried
-collectives under `mpiexec` on whatever MPI library is installed.
+Only a carried subset of MPI is real: initialization, communicator queries, blocking send,
+matched probe/receive, error strings, the collectives `MPI_Allreduce`, `MPI_Bcast`,
+`MPI_Allgather`, `MPI_Alltoallv` and `MPI_Iprobe`, `MPI_Aint_add` and `MPI_Aint_diff` (computed in
+Rust, since Open MPI defines them as macros), and the functions whose arguments are only
+handles, scalars and plain pointers, which `mpi-native-sys/gen/gen_stubs.py` generates (rooted
+and neighbourhood collectives, communicator/group/info/topology queries, attributes, RMA
+synchronization, and more; see `mpi-native-sys/gen/coverage.md`). Of the predefined operations
+only `MPI_MIN`, `MPI_MAX` and `MPI_SUM` are carried, so `RSMPI_PROD` and the other ops are stubs.
+MPI-IO (`MPI_File_*`) is not carried: `MPI_File` is a pointer handle in MPICH. Integer constants
+pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_MODE_*`,
+`MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, ...) are still stubs. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
+increments `mpi_native_sys::stub_hits()`. `ci/run-native-scenarios.sh` runs the scenarios under
+`mpiexec` on whatever MPI library is installed and checks that the library exports every carried
+symbol.
 
 ## Optional Features
 

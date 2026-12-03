@@ -45,8 +45,17 @@ fi
 echo "scenario binary: ${binary}"
 echo "launcher: ${MPIEXEC}; MPI_NATIVE_LIB=${MPI_NATIVE_LIB:-<unset>}; RSMPI_NATIVE_EXPECT_FAMILY=${RSMPI_NATIVE_EXPECT_FAMILY:-<unset>}"
 
+log=$(mktemp)
+trap 'rm -f "${log}"' EXIT
 for n in 2 4; do
   echo "--- ${MPIEXEC} -n ${n}"
-  "${MPIEXEC}" -n "${n}" "${binary}"
+  if ! "${MPIEXEC}" -n "${n}" "${binary}" >"${log}" 2>&1; then
+    cat "${log}"
+    exit 1
+  fi
+  cat "${log}"
 done
 echo "native scenarios passed on 2 and 4 ranks"
+
+# Symbol guard: every carried thunk must be exported by the library the scenarios loaded.
+ci/check-native-symbols.sh "${log}"

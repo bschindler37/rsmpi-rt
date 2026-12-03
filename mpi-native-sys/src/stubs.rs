@@ -29,69 +29,6 @@ pub unsafe fn MPI_Abort(comm: MPI_Comm, errorcode: c_int) -> c_int {
     crate::stub("MPI_Abort")
 }
 
-pub unsafe fn MPI_Accumulate(
-    origin_addr: *const c_void,
-    origin_count: c_int,
-    origin_datatype: MPI_Datatype,
-    target_rank: c_int,
-    target_disp: MPI_Aint,
-    target_count: c_int,
-    target_datatype: MPI_Datatype,
-    op: MPI_Op,
-    win: MPI_Win,
-) -> c_int {
-    crate::stub("MPI_Accumulate")
-}
-
-pub unsafe fn MPI_Add_error_class(errorclass: *mut c_int) -> c_int {
-    crate::stub("MPI_Add_error_class")
-}
-
-pub unsafe fn MPI_Add_error_code(errorclass: c_int, errorcode: *mut c_int) -> c_int {
-    crate::stub("MPI_Add_error_code")
-}
-
-pub unsafe fn MPI_Add_error_string(errorcode: c_int, string: *const c_char) -> c_int {
-    crate::stub("MPI_Add_error_string")
-}
-
-pub unsafe fn MPI_Aint_add(base: MPI_Aint, disp: MPI_Aint) -> MPI_Aint {
-    crate::stub("MPI_Aint_add")
-}
-
-pub unsafe fn MPI_Aint_diff(addr1: MPI_Aint, addr2: MPI_Aint) -> MPI_Aint {
-    crate::stub("MPI_Aint_diff")
-}
-
-pub unsafe fn MPI_Allgatherv(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    displs: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Allgatherv")
-}
-
-pub unsafe fn MPI_Alloc_mem(size: MPI_Aint, info: MPI_Info, baseptr: *mut c_void) -> c_int {
-    crate::stub("MPI_Alloc_mem")
-}
-
-pub unsafe fn MPI_Alltoall(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Alltoall")
-}
-
 pub unsafe fn MPI_Alltoallw(
     sendbuf: *const c_void,
     sendcounts: *const c_int,
@@ -106,17 +43,6 @@ pub unsafe fn MPI_Alltoallw(
     crate::stub("MPI_Alltoallw")
 }
 
-pub unsafe fn MPI_Bsend(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Bsend")
-}
-
 pub unsafe fn MPI_Bsend_init(
     buf: *const c_void,
     count: c_int,
@@ -129,25 +55,8 @@ pub unsafe fn MPI_Bsend_init(
     crate::stub("MPI_Bsend_init")
 }
 
-pub unsafe fn MPI_Buffer_attach(buffer: *mut c_void, size: c_int) -> c_int {
-    crate::stub("MPI_Buffer_attach")
-}
-
-pub unsafe fn MPI_Buffer_detach(buffer_addr: *mut c_void, size: *mut c_int) -> c_int {
-    crate::stub("MPI_Buffer_detach")
-}
-
 pub unsafe fn MPI_Cancel(request: *mut MPI_Request) -> c_int {
     crate::stub("MPI_Cancel")
-}
-
-pub unsafe fn MPI_Cart_coords(
-    comm: MPI_Comm,
-    rank: c_int,
-    maxdims: c_int,
-    coords: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Cart_coords")
 }
 
 pub unsafe fn MPI_Cart_create(
@@ -161,54 +70,12 @@ pub unsafe fn MPI_Cart_create(
     crate::stub("MPI_Cart_create")
 }
 
-pub unsafe fn MPI_Cart_get(
-    comm: MPI_Comm,
-    maxdims: c_int,
-    dims: *mut c_int,
-    periods: *mut c_int,
-    coords: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Cart_get")
-}
-
-pub unsafe fn MPI_Cart_map(
-    comm: MPI_Comm,
-    ndims: c_int,
-    dims: *const c_int,
-    periods: *const c_int,
-    newrank: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Cart_map")
-}
-
-pub unsafe fn MPI_Cart_rank(comm: MPI_Comm, coords: *const c_int, rank: *mut c_int) -> c_int {
-    crate::stub("MPI_Cart_rank")
-}
-
-pub unsafe fn MPI_Cart_shift(
-    comm: MPI_Comm,
-    direction: c_int,
-    disp: c_int,
-    rank_source: *mut c_int,
-    rank_dest: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Cart_shift")
-}
-
 pub unsafe fn MPI_Cart_sub(
     comm: MPI_Comm,
     remain_dims: *const c_int,
     newcomm: *mut MPI_Comm,
 ) -> c_int {
     crate::stub("MPI_Cart_sub")
-}
-
-pub unsafe fn MPI_Cartdim_get(comm: MPI_Comm, ndims: *mut c_int) -> c_int {
-    crate::stub("MPI_Cartdim_get")
-}
-
-pub unsafe fn MPI_Close_port(port_name: *const c_char) -> c_int {
-    crate::stub("MPI_Close_port")
 }
 
 pub unsafe fn MPI_Comm_accept(
@@ -223,10 +90,6 @@ pub unsafe fn MPI_Comm_accept(
 
 pub unsafe fn MPI_Comm_c2f(comm: MPI_Comm) -> MPI_Fint {
     crate::stub("MPI_Comm_c2f")
-}
-
-pub unsafe fn MPI_Comm_call_errhandler(comm: MPI_Comm, errorcode: c_int) -> c_int {
-    crate::stub("MPI_Comm_call_errhandler")
 }
 
 pub unsafe fn MPI_Comm_connect(
@@ -268,10 +131,6 @@ pub unsafe fn MPI_Comm_create_keyval(
     crate::stub("MPI_Comm_create_keyval")
 }
 
-pub unsafe fn MPI_Comm_delete_attr(comm: MPI_Comm, comm_keyval: c_int) -> c_int {
-    crate::stub("MPI_Comm_delete_attr")
-}
-
 pub unsafe fn MPI_Comm_disconnect(comm: *mut MPI_Comm) -> c_int {
     crate::stub("MPI_Comm_disconnect")
 }
@@ -288,20 +147,8 @@ pub unsafe fn MPI_Comm_f2c(comm: MPI_Fint) -> MPI_Comm {
     crate::stub("MPI_Comm_f2c")
 }
 
-pub unsafe fn MPI_Comm_free_keyval(comm_keyval: *mut c_int) -> c_int {
-    crate::stub("MPI_Comm_free_keyval")
-}
-
 pub unsafe fn MPI_Comm_get_info(comm: MPI_Comm, info: *mut MPI_Info) -> c_int {
     crate::stub("MPI_Comm_get_info")
-}
-
-pub unsafe fn MPI_Comm_get_name(
-    comm: MPI_Comm,
-    comm_name: *mut c_char,
-    resultlen: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Comm_get_name")
 }
 
 pub unsafe fn MPI_Comm_group(comm: MPI_Comm, group: *mut MPI_Group) -> c_int {
@@ -322,30 +169,6 @@ pub unsafe fn MPI_Comm_join(fd: c_int, intercomm: *mut MPI_Comm) -> c_int {
 
 pub unsafe fn MPI_Comm_remote_group(comm: MPI_Comm, group: *mut MPI_Group) -> c_int {
     crate::stub("MPI_Comm_remote_group")
-}
-
-pub unsafe fn MPI_Comm_remote_size(comm: MPI_Comm, size: *mut c_int) -> c_int {
-    crate::stub("MPI_Comm_remote_size")
-}
-
-pub unsafe fn MPI_Comm_set_attr(
-    comm: MPI_Comm,
-    comm_keyval: c_int,
-    attribute_val: *mut c_void,
-) -> c_int {
-    crate::stub("MPI_Comm_set_attr")
-}
-
-pub unsafe fn MPI_Comm_set_errhandler(comm: MPI_Comm, errhandler: MPI_Errhandler) -> c_int {
-    crate::stub("MPI_Comm_set_errhandler")
-}
-
-pub unsafe fn MPI_Comm_set_info(comm: MPI_Comm, info: MPI_Info) -> c_int {
-    crate::stub("MPI_Comm_set_info")
-}
-
-pub unsafe fn MPI_Comm_set_name(comm: MPI_Comm, comm_name: *const c_char) -> c_int {
-    crate::stub("MPI_Comm_set_name")
 }
 
 pub unsafe fn MPI_Comm_spawn(
@@ -394,22 +217,6 @@ pub unsafe fn MPI_Comm_split_type(
     crate::stub("MPI_Comm_split_type")
 }
 
-pub unsafe fn MPI_Compare_and_swap(
-    origin_addr: *const c_void,
-    compare_addr: *const c_void,
-    result_addr: *mut c_void,
-    datatype: MPI_Datatype,
-    target_rank: c_int,
-    target_disp: MPI_Aint,
-    win: MPI_Win,
-) -> c_int {
-    crate::stub("MPI_Compare_and_swap")
-}
-
-pub unsafe fn MPI_Dims_create(nnodes: c_int, ndims: c_int, dims: *mut c_int) -> c_int {
-    crate::stub("MPI_Dims_create")
-}
-
 pub unsafe fn MPI_Dist_graph_create(
     comm_old: MPI_Comm,
     n: c_int,
@@ -439,60 +246,12 @@ pub unsafe fn MPI_Dist_graph_create_adjacent(
     crate::stub("MPI_Dist_graph_create_adjacent")
 }
 
-pub unsafe fn MPI_Dist_graph_neighbors(
-    comm: MPI_Comm,
-    maxindeegree: c_int,
-    sources: *mut c_int,
-    wourceweights: *mut c_int,
-    maxoutdegree: c_int,
-    destinations: *mut c_int,
-    destweights: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Dist_graph_neighbors")
-}
-
-pub unsafe fn MPI_Dist_graph_neighbors_count(
-    comm: MPI_Comm,
-    indegree: *mut c_int,
-    outdegree: *mut c_int,
-    weighted: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Dist_graph_neighbors_count")
-}
-
 pub unsafe fn MPI_Errhandler_c2f(info: MPI_Errhandler) -> MPI_Fint {
     crate::stub("MPI_Errhandler_c2f")
 }
 
 pub unsafe fn MPI_Errhandler_f2c(info: MPI_Fint) -> MPI_Errhandler {
     crate::stub("MPI_Errhandler_f2c")
-}
-
-pub unsafe fn MPI_Error_class(errorcode: c_int, errorclass: *mut c_int) -> c_int {
-    crate::stub("MPI_Error_class")
-}
-
-pub unsafe fn MPI_Exscan(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Exscan")
-}
-
-pub unsafe fn MPI_Fetch_and_op(
-    origin_addr: *const c_void,
-    result_addr: *mut c_void,
-    datatype: MPI_Datatype,
-    target_rank: c_int,
-    target_disp: MPI_Aint,
-    op: MPI_Op,
-    win: MPI_Win,
-) -> c_int {
-    crate::stub("MPI_Fetch_and_op")
 }
 
 pub unsafe fn MPI_File_c2f(file: MPI_File) -> MPI_Fint {
@@ -965,91 +724,6 @@ pub unsafe fn MPI_File_write_shared(
     crate::stub("MPI_File_write_shared")
 }
 
-pub unsafe fn MPI_Free_mem(base: *mut c_void) -> c_int {
-    crate::stub("MPI_Free_mem")
-}
-
-pub unsafe fn MPI_Gather(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Gather")
-}
-
-pub unsafe fn MPI_Gatherv(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    displs: *const c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Gatherv")
-}
-
-pub unsafe fn MPI_Get(
-    origin_addr: *mut c_void,
-    origin_count: c_int,
-    origin_datatype: MPI_Datatype,
-    target_rank: c_int,
-    target_disp: MPI_Aint,
-    target_count: c_int,
-    target_datatype: MPI_Datatype,
-    win: MPI_Win,
-) -> c_int {
-    crate::stub("MPI_Get")
-}
-
-pub unsafe fn MPI_Get_accumulate(
-    origin_addr: *const c_void,
-    origin_count: c_int,
-    origin_datatype: MPI_Datatype,
-    result_addr: *mut c_void,
-    result_count: c_int,
-    result_datatype: MPI_Datatype,
-    target_rank: c_int,
-    target_disp: MPI_Aint,
-    target_count: c_int,
-    target_datatype: MPI_Datatype,
-    op: MPI_Op,
-    win: MPI_Win,
-) -> c_int {
-    crate::stub("MPI_Get_accumulate")
-}
-
-pub unsafe fn MPI_Get_address(location: *const c_void, address: *mut MPI_Aint) -> c_int {
-    crate::stub("MPI_Get_address")
-}
-
-pub unsafe fn MPI_Get_elements(
-    status: *const MPI_Status,
-    datatype: MPI_Datatype,
-    count: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Get_elements")
-}
-
-pub unsafe fn MPI_Get_elements_x(
-    status: *const MPI_Status,
-    datatype: MPI_Datatype,
-    count: *mut MPI_Count,
-) -> c_int {
-    crate::stub("MPI_Get_elements_x")
-}
-
-pub unsafe fn MPI_Get_processor_name(name: *mut c_char, resultlen: *mut c_int) -> c_int {
-    crate::stub("MPI_Get_processor_name")
-}
-
 pub unsafe fn MPI_Graph_create(
     comm_old: MPI_Comm,
     nnodes: c_int,
@@ -1059,51 +733,6 @@ pub unsafe fn MPI_Graph_create(
     comm_graph: *mut MPI_Comm,
 ) -> c_int {
     crate::stub("MPI_Graph_create")
-}
-
-pub unsafe fn MPI_Graph_get(
-    comm: MPI_Comm,
-    maxindex: c_int,
-    maxedges: c_int,
-    index: *mut c_int,
-    edges: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Graph_get")
-}
-
-pub unsafe fn MPI_Graph_map(
-    comm: MPI_Comm,
-    nnodes: c_int,
-    index: *const c_int,
-    edges: *const c_int,
-    newrank: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Graph_map")
-}
-
-pub unsafe fn MPI_Graph_neighbors(
-    comm: MPI_Comm,
-    rank: c_int,
-    maxneighbors: c_int,
-    neighbors: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Graph_neighbors")
-}
-
-pub unsafe fn MPI_Graph_neighbors_count(
-    comm: MPI_Comm,
-    rank: c_int,
-    nneighbors: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Graph_neighbors_count")
-}
-
-pub unsafe fn MPI_Graphdims_get(comm: MPI_Comm, nnodes: *mut c_int, nedges: *mut c_int) -> c_int {
-    crate::stub("MPI_Graphdims_get")
-}
-
-pub unsafe fn MPI_Grequest_complete(request: MPI_Request) -> c_int {
-    crate::stub("MPI_Grequest_complete")
 }
 
 pub unsafe fn MPI_Grequest_start(
@@ -1118,10 +747,6 @@ pub unsafe fn MPI_Grequest_start(
 
 pub unsafe fn MPI_Group_c2f(group: MPI_Group) -> MPI_Fint {
     crate::stub("MPI_Group_c2f")
-}
-
-pub unsafe fn MPI_Group_compare(group1: MPI_Group, group2: MPI_Group, result: *mut c_int) -> c_int {
-    crate::stub("MPI_Group_compare")
 }
 
 pub unsafe fn MPI_Group_difference(
@@ -1182,24 +807,6 @@ pub unsafe fn MPI_Group_range_incl(
     newgroup: *mut MPI_Group,
 ) -> c_int {
     crate::stub("MPI_Group_range_incl")
-}
-
-pub unsafe fn MPI_Group_rank(group: MPI_Group, rank: *mut c_int) -> c_int {
-    crate::stub("MPI_Group_rank")
-}
-
-pub unsafe fn MPI_Group_size(group: MPI_Group, size: *mut c_int) -> c_int {
-    crate::stub("MPI_Group_size")
-}
-
-pub unsafe fn MPI_Group_translate_ranks(
-    group1: MPI_Group,
-    n: c_int,
-    ranks1: *const c_int,
-    group2: MPI_Group,
-    ranks2: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Group_translate_ranks")
 }
 
 pub unsafe fn MPI_Group_union(
@@ -1459,10 +1066,6 @@ pub unsafe fn MPI_Info_create(info: *mut MPI_Info) -> c_int {
     crate::stub("MPI_Info_create")
 }
 
-pub unsafe fn MPI_Info_delete(info: MPI_Info, key: *const c_char) -> c_int {
-    crate::stub("MPI_Info_delete")
-}
-
 pub unsafe fn MPI_Info_dup(info: MPI_Info, newinfo: *mut MPI_Info) -> c_int {
     crate::stub("MPI_Info_dup")
 }
@@ -1473,37 +1076,6 @@ pub unsafe fn MPI_Info_f2c(info: MPI_Fint) -> MPI_Info {
 
 pub unsafe fn MPI_Info_free(info: *mut MPI_Info) -> c_int {
     crate::stub("MPI_Info_free")
-}
-
-pub unsafe fn MPI_Info_get(
-    info: MPI_Info,
-    key: *const c_char,
-    valuelen: c_int,
-    value: *mut c_char,
-    flag: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Info_get")
-}
-
-pub unsafe fn MPI_Info_get_nkeys(info: MPI_Info, nkeys: *mut c_int) -> c_int {
-    crate::stub("MPI_Info_get_nkeys")
-}
-
-pub unsafe fn MPI_Info_get_nthkey(info: MPI_Info, n: c_int, key: *mut c_char) -> c_int {
-    crate::stub("MPI_Info_get_nthkey")
-}
-
-pub unsafe fn MPI_Info_get_valuelen(
-    info: MPI_Info,
-    key: *const c_char,
-    valuelen: *mut c_int,
-    flag: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Info_get_valuelen")
-}
-
-pub unsafe fn MPI_Info_set(info: MPI_Info, key: *const c_char, value: *const c_char) -> c_int {
-    crate::stub("MPI_Info_set")
 }
 
 pub unsafe fn MPI_Init(argc: *mut c_int, argv: *mut *mut *mut c_char) -> c_int {
@@ -1655,71 +1227,12 @@ pub unsafe fn MPI_Issend(
     crate::stub("MPI_Issend")
 }
 
-pub unsafe fn MPI_Lookup_name(
-    service_name: *const c_char,
-    info: MPI_Info,
-    port_name: *mut c_char,
-) -> c_int {
-    crate::stub("MPI_Lookup_name")
-}
-
 pub unsafe fn MPI_Message_c2f(message: MPI_Message) -> MPI_Fint {
     crate::stub("MPI_Message_c2f")
 }
 
 pub unsafe fn MPI_Message_f2c(message: MPI_Fint) -> MPI_Message {
     crate::stub("MPI_Message_f2c")
-}
-
-pub unsafe fn MPI_Neighbor_allgather(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Neighbor_allgather")
-}
-
-pub unsafe fn MPI_Neighbor_allgatherv(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    displs: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Neighbor_allgatherv")
-}
-
-pub unsafe fn MPI_Neighbor_alltoall(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    senddtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Neighbor_alltoall")
-}
-
-pub unsafe fn MPI_Neighbor_alltoallv(
-    sendbuf: *const c_void,
-    sendcounts: *const c_int,
-    sdispls: *const c_int,
-    senddtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    rdispls: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Neighbor_alltoallv")
 }
 
 pub unsafe fn MPI_Neighbor_alltoallw(
@@ -1740,10 +1253,6 @@ pub unsafe fn MPI_Op_c2f(op: MPI_Op) -> MPI_Fint {
     crate::stub("MPI_Op_c2f")
 }
 
-pub unsafe fn MPI_Op_commutative(op: MPI_Op, commute: *mut c_int) -> c_int {
-    crate::stub("MPI_Op_commutative")
-}
-
 pub unsafe fn MPI_Op_create(user_fn: MPI_User_function, commute: c_int, op: *mut MPI_Op) -> c_int {
     crate::stub("MPI_Op_create")
 }
@@ -1756,52 +1265,6 @@ pub unsafe fn MPI_Op_free(op: *mut MPI_Op) -> c_int {
     crate::stub("MPI_Op_free")
 }
 
-pub unsafe fn MPI_Open_port(info: MPI_Info, port_name: *mut c_char) -> c_int {
-    crate::stub("MPI_Open_port")
-}
-
-pub unsafe fn MPI_Pack(
-    inbuf: *const c_void,
-    incount: c_int,
-    datatype: MPI_Datatype,
-    outbuf: *mut c_void,
-    outsize: c_int,
-    position: *mut c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Pack")
-}
-
-pub unsafe fn MPI_Pack_external(
-    datarep: *const c_char,
-    inbuf: *const c_void,
-    incount: c_int,
-    datatype: MPI_Datatype,
-    outbuf: *mut c_void,
-    outsize: MPI_Aint,
-    position: *mut MPI_Aint,
-) -> c_int {
-    crate::stub("MPI_Pack_external")
-}
-
-pub unsafe fn MPI_Pack_external_size(
-    datarep: *const c_char,
-    incount: c_int,
-    datatype: MPI_Datatype,
-    size: *mut MPI_Aint,
-) -> c_int {
-    crate::stub("MPI_Pack_external_size")
-}
-
-pub unsafe fn MPI_Pack_size(
-    incount: c_int,
-    datatype: MPI_Datatype,
-    comm: MPI_Comm,
-    size: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Pack_size")
-}
-
 pub unsafe fn MPI_Probe(
     source: c_int,
     tag: c_int,
@@ -1809,27 +1272,6 @@ pub unsafe fn MPI_Probe(
     status: *mut MPI_Status,
 ) -> c_int {
     crate::stub("MPI_Probe")
-}
-
-pub unsafe fn MPI_Publish_name(
-    service_name: *const c_char,
-    info: MPI_Info,
-    port_name: *const c_char,
-) -> c_int {
-    crate::stub("MPI_Publish_name")
-}
-
-pub unsafe fn MPI_Put(
-    origin_addr: *const c_void,
-    origin_count: c_int,
-    origin_datatype: MPI_Datatype,
-    target_rank: c_int,
-    target_disp: MPI_Aint,
-    target_count: c_int,
-    target_datatype: MPI_Datatype,
-    win: MPI_Win,
-) -> c_int {
-    crate::stub("MPI_Put")
 }
 
 pub unsafe fn MPI_Raccumulate(
@@ -1857,50 +1299,6 @@ pub unsafe fn MPI_Recv_init(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_Recv_init")
-}
-
-pub unsafe fn MPI_Reduce(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    root: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Reduce")
-}
-
-pub unsafe fn MPI_Reduce_local(
-    inbuf: *const c_void,
-    inoutbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-) -> c_int {
-    crate::stub("MPI_Reduce_local")
-}
-
-pub unsafe fn MPI_Reduce_scatter(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Reduce_scatter")
-}
-
-pub unsafe fn MPI_Reduce_scatter_block(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Reduce_scatter_block")
 }
 
 pub unsafe fn MPI_Register_datarep(
@@ -1979,17 +1377,6 @@ pub unsafe fn MPI_Rput(
     crate::stub("MPI_Rput")
 }
 
-pub unsafe fn MPI_Rsend(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Rsend")
-}
-
 pub unsafe fn MPI_Rsend_init(
     buf: *const c_void,
     count: c_int,
@@ -2000,44 +1387,6 @@ pub unsafe fn MPI_Rsend_init(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_Rsend_init")
-}
-
-pub unsafe fn MPI_Scan(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Scan")
-}
-
-pub unsafe fn MPI_Scatter(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Scatter")
-}
-
-pub unsafe fn MPI_Scatterv(
-    sendbuf: *const c_void,
-    sendcounts: *const c_int,
-    displs: *const c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Scatterv")
 }
 
 pub unsafe fn MPI_Send_init(
@@ -2081,17 +1430,6 @@ pub unsafe fn MPI_Sendrecv_replace(
     status: *mut MPI_Status,
 ) -> c_int {
     crate::stub("MPI_Sendrecv_replace")
-}
-
-pub unsafe fn MPI_Ssend(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Ssend")
 }
 
 pub unsafe fn MPI_Ssend_init(
@@ -2150,10 +1488,6 @@ pub unsafe fn MPI_Test(
     crate::stub("MPI_Test")
 }
 
-pub unsafe fn MPI_Test_cancelled(status: *const MPI_Status, flag: *mut c_int) -> c_int {
-    crate::stub("MPI_Test_cancelled")
-}
-
 pub unsafe fn MPI_Testall(
     count: c_int,
     array_of_requests: *mut MPI_Request,
@@ -2181,10 +1515,6 @@ pub unsafe fn MPI_Testsome(
     array_of_statuses: *mut MPI_Status,
 ) -> c_int {
     crate::stub("MPI_Testsome")
-}
-
-pub unsafe fn MPI_Topo_test(comm: MPI_Comm, status: *mut c_int) -> c_int {
-    crate::stub("MPI_Topo_test")
 }
 
 pub unsafe fn MPI_Type_c2f(datatype: MPI_Datatype) -> MPI_Fint {
@@ -2318,10 +1648,6 @@ pub unsafe fn MPI_Type_create_subarray(
     crate::stub("MPI_Type_create_subarray")
 }
 
-pub unsafe fn MPI_Type_delete_attr(type_: MPI_Datatype, type_keyval: c_int) -> c_int {
-    crate::stub("MPI_Type_delete_attr")
-}
-
 pub unsafe fn MPI_Type_dup(oldtype: MPI_Datatype, newtype: *mut MPI_Datatype) -> c_int {
     crate::stub("MPI_Type_dup")
 }
@@ -2334,19 +1660,6 @@ pub unsafe fn MPI_Type_free(datatype: *mut MPI_Datatype) -> c_int {
     crate::stub("MPI_Type_free")
 }
 
-pub unsafe fn MPI_Type_free_keyval(type_keyval: *mut c_int) -> c_int {
-    crate::stub("MPI_Type_free_keyval")
-}
-
-pub unsafe fn MPI_Type_get_attr(
-    type_: MPI_Datatype,
-    type_keyval: c_int,
-    attribute_val: *mut c_void,
-    flag: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Type_get_attr")
-}
-
 pub unsafe fn MPI_Type_get_contents(
     datatype: MPI_Datatype,
     max_integers: c_int,
@@ -2357,56 +1670,6 @@ pub unsafe fn MPI_Type_get_contents(
     array_of_datatypes: *mut MPI_Datatype,
 ) -> c_int {
     crate::stub("MPI_Type_get_contents")
-}
-
-pub unsafe fn MPI_Type_get_envelope(
-    datatype: MPI_Datatype,
-    num_integers: *mut c_int,
-    num_addresses: *mut c_int,
-    num_datatypes: *mut c_int,
-    combiner: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Type_get_envelope")
-}
-
-pub unsafe fn MPI_Type_get_extent(
-    datatype: MPI_Datatype,
-    lb: *mut MPI_Aint,
-    extent: *mut MPI_Aint,
-) -> c_int {
-    crate::stub("MPI_Type_get_extent")
-}
-
-pub unsafe fn MPI_Type_get_extent_x(
-    datatype: MPI_Datatype,
-    lb: *mut MPI_Count,
-    extent: *mut MPI_Count,
-) -> c_int {
-    crate::stub("MPI_Type_get_extent_x")
-}
-
-pub unsafe fn MPI_Type_get_name(
-    type_: MPI_Datatype,
-    type_name: *mut c_char,
-    resultlen: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Type_get_name")
-}
-
-pub unsafe fn MPI_Type_get_true_extent(
-    datatype: MPI_Datatype,
-    true_lb: *mut MPI_Aint,
-    true_extent: *mut MPI_Aint,
-) -> c_int {
-    crate::stub("MPI_Type_get_true_extent")
-}
-
-pub unsafe fn MPI_Type_get_true_extent_x(
-    datatype: MPI_Datatype,
-    true_lb: *mut MPI_Count,
-    true_extent: *mut MPI_Count,
-) -> c_int {
-    crate::stub("MPI_Type_get_true_extent_x")
 }
 
 pub unsafe fn MPI_Type_indexed(
@@ -2427,26 +1690,6 @@ pub unsafe fn MPI_Type_match_size(
     crate::stub("MPI_Type_match_size")
 }
 
-pub unsafe fn MPI_Type_set_attr(
-    type_: MPI_Datatype,
-    type_keyval: c_int,
-    attribute_val: *mut c_void,
-) -> c_int {
-    crate::stub("MPI_Type_set_attr")
-}
-
-pub unsafe fn MPI_Type_set_name(type_: MPI_Datatype, type_name: *const c_char) -> c_int {
-    crate::stub("MPI_Type_set_name")
-}
-
-pub unsafe fn MPI_Type_size(datatype: MPI_Datatype, size: *mut c_int) -> c_int {
-    crate::stub("MPI_Type_size")
-}
-
-pub unsafe fn MPI_Type_size_x(datatype: MPI_Datatype, size: *mut MPI_Count) -> c_int {
-    crate::stub("MPI_Type_size_x")
-}
-
 pub unsafe fn MPI_Type_struct(
     count: c_int,
     array_of_blocklengths: *const c_int,
@@ -2465,38 +1708,6 @@ pub unsafe fn MPI_Type_vector(
     newtype: *mut MPI_Datatype,
 ) -> c_int {
     crate::stub("MPI_Type_vector")
-}
-
-pub unsafe fn MPI_Unpack(
-    inbuf: *const c_void,
-    insize: c_int,
-    position: *mut c_int,
-    outbuf: *mut c_void,
-    outcount: c_int,
-    datatype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Unpack")
-}
-
-pub unsafe fn MPI_Unpack_external(
-    datarep: *const c_char,
-    inbuf: *const c_void,
-    insize: MPI_Aint,
-    position: *mut MPI_Aint,
-    outbuf: *mut c_void,
-    outcount: c_int,
-    datatype: MPI_Datatype,
-) -> c_int {
-    crate::stub("MPI_Unpack_external")
-}
-
-pub unsafe fn MPI_Unpublish_name(
-    service_name: *const c_char,
-    info: MPI_Info,
-    port_name: *const c_char,
-) -> c_int {
-    crate::stub("MPI_Unpublish_name")
 }
 
 pub unsafe fn MPI_Wait(request: *mut MPI_Request, status: *mut MPI_Status) -> c_int {
@@ -2552,20 +1763,8 @@ pub unsafe fn MPI_Win_allocate_shared(
     crate::stub("MPI_Win_allocate_shared")
 }
 
-pub unsafe fn MPI_Win_attach(win: MPI_Win, base: *mut c_void, size: MPI_Aint) -> c_int {
-    crate::stub("MPI_Win_attach")
-}
-
 pub unsafe fn MPI_Win_c2f(win: MPI_Win) -> MPI_Fint {
     crate::stub("MPI_Win_c2f")
-}
-
-pub unsafe fn MPI_Win_call_errhandler(win: MPI_Win, errorcode: c_int) -> c_int {
-    crate::stub("MPI_Win_call_errhandler")
-}
-
-pub unsafe fn MPI_Win_complete(win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_complete")
 }
 
 pub unsafe fn MPI_Win_create(
@@ -2599,53 +1798,12 @@ pub unsafe fn MPI_Win_create_keyval(
     crate::stub("MPI_Win_create_keyval")
 }
 
-pub unsafe fn MPI_Win_delete_attr(win: MPI_Win, win_keyval: c_int) -> c_int {
-    crate::stub("MPI_Win_delete_attr")
-}
-
-pub unsafe fn MPI_Win_detach(win: MPI_Win, base: *const c_void) -> c_int {
-    crate::stub("MPI_Win_detach")
-}
-
 pub unsafe fn MPI_Win_f2c(win: MPI_Fint) -> MPI_Win {
     crate::stub("MPI_Win_f2c")
 }
 
-pub unsafe fn MPI_Win_fence(assert: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_fence")
-}
-
-pub unsafe fn MPI_Win_flush(rank: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_flush")
-}
-
-pub unsafe fn MPI_Win_flush_all(win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_flush_all")
-}
-
-pub unsafe fn MPI_Win_flush_local(rank: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_flush_local")
-}
-
-pub unsafe fn MPI_Win_flush_local_all(win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_flush_local_all")
-}
-
 pub unsafe fn MPI_Win_free(win: *mut MPI_Win) -> c_int {
     crate::stub("MPI_Win_free")
-}
-
-pub unsafe fn MPI_Win_free_keyval(win_keyval: *mut c_int) -> c_int {
-    crate::stub("MPI_Win_free_keyval")
-}
-
-pub unsafe fn MPI_Win_get_attr(
-    win: MPI_Win,
-    win_keyval: c_int,
-    attribute_val: *mut c_void,
-    flag: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Win_get_attr")
 }
 
 pub unsafe fn MPI_Win_get_errhandler(win: MPI_Win, errhandler: *mut MPI_Errhandler) -> c_int {
@@ -2658,80 +1816,6 @@ pub unsafe fn MPI_Win_get_group(win: MPI_Win, group: *mut MPI_Group) -> c_int {
 
 pub unsafe fn MPI_Win_get_info(win: MPI_Win, info_used: *mut MPI_Info) -> c_int {
     crate::stub("MPI_Win_get_info")
-}
-
-pub unsafe fn MPI_Win_get_name(
-    win: MPI_Win,
-    win_name: *mut c_char,
-    resultlen: *mut c_int,
-) -> c_int {
-    crate::stub("MPI_Win_get_name")
-}
-
-pub unsafe fn MPI_Win_lock(lock_type: c_int, rank: c_int, assert: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_lock")
-}
-
-pub unsafe fn MPI_Win_lock_all(assert: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_lock_all")
-}
-
-pub unsafe fn MPI_Win_post(group: MPI_Group, assert: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_post")
-}
-
-pub unsafe fn MPI_Win_set_attr(
-    win: MPI_Win,
-    win_keyval: c_int,
-    attribute_val: *mut c_void,
-) -> c_int {
-    crate::stub("MPI_Win_set_attr")
-}
-
-pub unsafe fn MPI_Win_set_errhandler(win: MPI_Win, errhandler: MPI_Errhandler) -> c_int {
-    crate::stub("MPI_Win_set_errhandler")
-}
-
-pub unsafe fn MPI_Win_set_info(win: MPI_Win, info: MPI_Info) -> c_int {
-    crate::stub("MPI_Win_set_info")
-}
-
-pub unsafe fn MPI_Win_set_name(win: MPI_Win, win_name: *const c_char) -> c_int {
-    crate::stub("MPI_Win_set_name")
-}
-
-pub unsafe fn MPI_Win_shared_query(
-    win: MPI_Win,
-    rank: c_int,
-    size: *mut MPI_Aint,
-    disp_unit: *mut c_int,
-    baseptr: *mut c_void,
-) -> c_int {
-    crate::stub("MPI_Win_shared_query")
-}
-
-pub unsafe fn MPI_Win_start(group: MPI_Group, assert: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_start")
-}
-
-pub unsafe fn MPI_Win_sync(win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_sync")
-}
-
-pub unsafe fn MPI_Win_test(win: MPI_Win, flag: *mut c_int) -> c_int {
-    crate::stub("MPI_Win_test")
-}
-
-pub unsafe fn MPI_Win_unlock(rank: c_int, win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_unlock")
-}
-
-pub unsafe fn MPI_Win_unlock_all(win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_unlock_all")
-}
-
-pub unsafe fn MPI_Win_wait(win: MPI_Win) -> c_int {
-    crate::stub("MPI_Win_wait")
 }
 
 pub fn RSMPI_2DOUBLE_PRECISION() -> MPI_Datatype {

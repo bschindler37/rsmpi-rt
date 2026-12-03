@@ -608,16 +608,16 @@ pub trait Communicator: sealed::AsHandle {
     ///
     /// 6.8, see the `MPI_Comm_get_name` function
     fn get_name(&self) -> String {
-        type BufType = [c_char; ffi::RSMPI_MAX_OBJECT_NAME];
+        // Zero-initialized buffer and length: the library writes only the name and its NUL, and
+        // on an MPI error (with MPI_ERRORS_RETURN) it may write nothing, which decodes to an
+        // empty string, defined behaviour.
+        let mut buf: [c_char; ffi::RSMPI_MAX_OBJECT_NAME] = [0; ffi::RSMPI_MAX_OBJECT_NAME];
+        let mut resultlen: c_int = 0;
 
         unsafe {
-            let mut buf = MaybeUninit::<BufType>::uninit();
+            ffi::MPI_Comm_get_name(self.as_raw(), buf.as_mut_ptr(), &mut resultlen);
 
-            let (_, _resultlen) = with_uninitialized(|resultlen| {
-                ffi::MPI_Comm_get_name(self.as_raw(), &mut (*buf.as_mut_ptr())[0], resultlen)
-            });
-
-            let buf_cstr = CStr::from_ptr(buf.assume_init().as_ptr());
+            let buf_cstr = CStr::from_ptr(buf.as_ptr());
             buf_cstr.to_string_lossy().into_owned()
         }
     }
