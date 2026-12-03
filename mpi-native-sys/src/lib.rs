@@ -84,15 +84,73 @@ pub(crate) fn stub(name: &'static str) -> ! {
 mod tests {
     use super::*;
 
+    /// One stub call: the expected `UnsupportedMpiCall::name`, and a call with literal `0`
+    /// handles and null pointers (never a handle that would load a library).
+    macro_rules! stub_cases {
+        ($($name:literal => $call:expr),* $(,)?) => {
+            [$(($name, {
+                fn call() {
+                    #[allow(unused_unsafe)]
+                    unsafe {
+                        let _ = $call;
+                    }
+                }
+                call as fn()
+            })),*]
+        };
+    }
+
+    /// The carried-set boundary: each nearest non-carried neighbour of a carried function is
+    /// still a stub. `stub_hits` is a process-global counter and cargo runs tests on parallel
+    /// threads, so the count is checked as "at least one more": exact only while this is the
+    /// sole test that enters a stub, and still correct once another one does.
     #[test]
-    fn a_stub_panics_with_a_typed_payload_and_is_counted() {
-        let before = stub_hits();
-        let err = std::panic::catch_unwind(|| unsafe {
-            MPI_Abort(0, 1);
-        })
-        .unwrap_err();
-        let hit = err.downcast::<UnsupportedMpiCall>().expect("typed payload");
-        assert_eq!(hit.name, "Abort");
-        assert_eq!(stub_hits(), before + 1);
+    fn stubs_panic_with_a_typed_payload_and_are_counted() {
+        let cases = stub_cases! {
+            // `MPI_Abort` is refused on purpose.
+            "Abort" => MPI_Abort(0, 1),
+            // Neighbours of `MPI_Allreduce`.
+            "PROD_fn" => RSMPI_PROD_fn(),
+            "LAND_fn" => RSMPI_LAND_fn(),
+            "Reduce" => MPI_Reduce(std::ptr::null(), std::ptr::null_mut(), 0, 0, 0, 0, 0),
+            "Iallreduce" => MPI_Iallreduce(
+                std::ptr::null(), std::ptr::null_mut(), 0, 0, 0, 0, std::ptr::null_mut(),
+            ),
+            "Reduce_scatter" => MPI_Reduce_scatter(
+                std::ptr::null(), std::ptr::null_mut(), std::ptr::null(), 0, 0, 0,
+            ),
+            // Neighbours of `MPI_Bcast`.
+            "Ibcast" => MPI_Ibcast(std::ptr::null_mut(), 0, 0, 0, 0, std::ptr::null_mut()),
+            // Neighbours of `MPI_Allgather`.
+            "Allgatherv" => MPI_Allgatherv(
+                std::ptr::null(), 0, 0, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), 0, 0,
+            ),
+            "Iallgather" => MPI_Iallgather(
+                std::ptr::null(), 0, 0, std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut(),
+            ),
+            "Gather" => MPI_Gather(std::ptr::null(), 0, 0, std::ptr::null_mut(), 0, 0, 0, 0),
+            // Neighbours of `MPI_Iprobe`: `MPI_Probe` is deferred, not carried.
+            "Probe" => MPI_Probe(0, 0, 0, std::ptr::null_mut()),
+            "Improbe" => MPI_Improbe(
+                0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            ),
+            // Neighbours of `MPI_Alltoallv`.
+            "Alltoall" => MPI_Alltoall(std::ptr::null(), 0, 0, std::ptr::null_mut(), 0, 0, 0),
+            "Alltoallw" => MPI_Alltoallw(
+                std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(),
+                std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0,
+            ),
+            "Ialltoallv" => MPI_Ialltoallv(
+                std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, std::ptr::null_mut(),
+                std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null_mut(),
+            ),
+        };
+        for (name, call) in cases {
+            let before = stub_hits();
+            let err = std::panic::catch_unwind(call).unwrap_err();
+            let hit = err.downcast::<UnsupportedMpiCall>().expect("typed payload");
+            assert_eq!(hit.name, name);
+            assert!(stub_hits() > before, "MPI_{name} was not counted");
+        }
     }
 }

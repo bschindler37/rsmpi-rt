@@ -63,18 +63,6 @@ pub unsafe fn MPI_Aint_diff(addr1: MPI_Aint, addr2: MPI_Aint) -> MPI_Aint {
     crate::stub("MPI_Aint_diff")
 }
 
-pub unsafe fn MPI_Allgather(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Allgather")
-}
-
 pub unsafe fn MPI_Allgatherv(
     sendbuf: *const c_void,
     sendcount: c_int,
@@ -92,17 +80,6 @@ pub unsafe fn MPI_Alloc_mem(size: MPI_Aint, info: MPI_Info, baseptr: *mut c_void
     crate::stub("MPI_Alloc_mem")
 }
 
-pub unsafe fn MPI_Allreduce(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Allreduce")
-}
-
 pub unsafe fn MPI_Alltoall(
     sendbuf: *const c_void,
     sendcount: c_int,
@@ -113,20 +90,6 @@ pub unsafe fn MPI_Alltoall(
     comm: MPI_Comm,
 ) -> c_int {
     crate::stub("MPI_Alltoall")
-}
-
-pub unsafe fn MPI_Alltoallv(
-    sendbuf: *const c_void,
-    sendcounts: *const c_int,
-    sdispls: *const c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    rdispls: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Alltoallv")
 }
 
 pub unsafe fn MPI_Alltoallw(
@@ -141,16 +104,6 @@ pub unsafe fn MPI_Alltoallw(
     comm: MPI_Comm,
 ) -> c_int {
     crate::stub("MPI_Alltoallw")
-}
-
-pub unsafe fn MPI_Bcast(
-    buffer: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Bcast")
 }
 
 pub unsafe fn MPI_Bsend(
@@ -1574,16 +1527,6 @@ pub unsafe fn MPI_Intercomm_merge(
     newintracomm: *mut MPI_Comm,
 ) -> c_int {
     crate::stub("MPI_Intercomm_merge")
-}
-
-pub unsafe fn MPI_Iprobe(
-    source: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    flag: *mut c_int,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Iprobe")
 }
 
 pub unsafe fn MPI_Irecv(
@@ -3947,10 +3890,6 @@ pub fn RSMPI_LXOR_fn() -> MPI_Op {
     crate::stub("RSMPI_LXOR_fn")
 }
 
-pub fn RSMPI_MAX() -> MPI_Op {
-    crate::stub("RSMPI_MAX")
-}
-
 pub fn RSMPI_MAXLOC() -> MPI_Op {
     crate::stub("RSMPI_MAXLOC")
 }
@@ -3959,24 +3898,12 @@ pub fn RSMPI_MAXLOC_fn() -> MPI_Op {
     crate::stub("RSMPI_MAXLOC_fn")
 }
 
-pub fn RSMPI_MAX_fn() -> MPI_Op {
-    crate::stub("RSMPI_MAX_fn")
-}
-
-pub fn RSMPI_MIN() -> MPI_Op {
-    crate::stub("RSMPI_MIN")
-}
-
 pub fn RSMPI_MINLOC() -> MPI_Op {
     crate::stub("RSMPI_MINLOC")
 }
 
 pub fn RSMPI_MINLOC_fn() -> MPI_Op {
     crate::stub("RSMPI_MINLOC_fn")
-}
-
-pub fn RSMPI_MIN_fn() -> MPI_Op {
-    crate::stub("RSMPI_MIN_fn")
 }
 
 pub fn RSMPI_MODE_APPEND() -> c_int {
@@ -4265,14 +4192,6 @@ pub fn RSMPI_STATUSES_IGNORE() -> *mut MPI_Status {
 
 pub fn RSMPI_STATUSES_IGNORE_fn() -> *mut MPI_Status {
     crate::stub("RSMPI_STATUSES_IGNORE_fn")
-}
-
-pub fn RSMPI_SUM() -> MPI_Op {
-    crate::stub("RSMPI_SUM")
-}
-
-pub fn RSMPI_SUM_fn() -> MPI_Op {
-    crate::stub("RSMPI_SUM_fn")
 }
 
 pub fn RSMPI_TYPECLASS_COMPLEX() -> c_int {
