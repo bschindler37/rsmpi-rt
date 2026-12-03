@@ -20,6 +20,13 @@ accessor. `Communicator::get_name` no longer reads an uninitialized buffer (a bu
 upstream rsmpi). The scenario
 script additionally checks that the loaded library exports every carried symbol.
 
+The native scenario harness no longer hangs when a scenario fails on one rank (a failed assertion
+or a stub panic): the rank reports the failure and exits nonzero without `MPI_Finalize`, so the
+launcher ends the job instead of leaving the other ranks in a collective. A standalone run
+without an MPI library now prints one dedicated skip marker line, and
+`ci/check-native-symbols.sh` accepts a skip only for that exact line, with no library record and
+no `RSMPI_NATIVE_EXPECT_FAMILY`.
+
 ## 0.9.0
 
 **Breaking.** The MPItrampoline/MPIwrapper backend is removed: the `mpi-rt-sys-backend` feature
