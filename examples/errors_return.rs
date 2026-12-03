@@ -62,10 +62,27 @@ fn main() {
                 .downcast_ref::<String>()
                 .cloned()
                 .unwrap_or_default();
-            assert_eq!(
-                message,
-                format!("MPI_Group_translate_ranks failed with MPI error code {rc}")
-            );
+            // MPICH error codes carry a per-occurrence instance field, so the codes of two failing
+            // calls differ; compare error classes instead.
+            let prefix = "MPI_Group_translate_ranks failed with MPI error code ";
+            let code: i32 = message
+                .strip_prefix(prefix)
+                .and_then(|code| code.parse().ok())
+                .expect("the panic message names the function and the error code");
+            assert_eq!(message, format!("{prefix}{code}"));
+            let (mut raw_class, mut panic_class) = (-1, -1);
+            unsafe {
+                assert_eq!(
+                    ffi::MPI_Error_class(rc, &mut raw_class),
+                    ffi::RSMPI_SUCCESS_fn()
+                );
+                assert_eq!(
+                    ffi::MPI_Error_class(code, &mut panic_class),
+                    ffi::RSMPI_SUCCESS_fn()
+                );
+            }
+            assert_eq!(raw_class, panic_class);
+            assert_eq!(raw_class, ffi::MPI_ERR_RANK as i32);
         } else {
             println!(
                 "translate_rank: this MPI library accepts the call; expecting a defined value"
