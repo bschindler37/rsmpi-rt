@@ -29,8 +29,11 @@ fn main() {
     let group = world.group();
     let library = mpi::environment::library_version().unwrap_or_default();
     if library.contains("Open MPI") {
-        // Open MPI does not validate the ranks passed to MPI_Group_translate_ranks: an invalid
-        // rank is an out-of-bounds read inside the library, so the call cannot be driven there.
+        // Open MPI's MPI_Group_translate_ranks never checks the rank values, with or without
+        // MPI parameter checking (ompi/mpi/c/group_translate_ranks.c checks only the groups and
+        // `n_ranks`), and ompi_group_translate_ranks indexes the group by the rank
+        // (ompi/group/group.c, v5.0.x). An invalid rank is therefore an unchecked lookup inside
+        // the library (a flaky segfault with Open MPI 5.0.8 on macOS), so it cannot be driven.
         println!("translate_rank: skipped, Open MPI does not check ranks");
     } else {
         let invalid_rank = -5;
