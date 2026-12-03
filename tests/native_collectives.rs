@@ -19,7 +19,8 @@
 //! matrix leg so a leg cannot silently exercise another MPI. Scenarios are selected by
 //! name through the command-line arguments or `RSMPI_NATIVE_SCENARIOS` (comma-separated);
 //! by default all run. A scenario that reaches a stub is reported as `STUB` and fails the
-//! run, so the list doubles as the record of what is still missing.
+//! run. The run reports only the first failing scenario (see below); to see every scenario that
+//! still hits a stub, run them one by one by name (the arguments or `RSMPI_NATIVE_SCENARIOS`).
 //!
 //! A scenario that panics on one rank (a failed assertion or a stub) may leave its peers
 //! waiting in a collective that rank will never enter. The rank therefore reports the failure
