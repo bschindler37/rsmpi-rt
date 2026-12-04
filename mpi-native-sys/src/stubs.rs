@@ -147,10 +147,6 @@ pub unsafe fn MPI_Comm_get_info(comm: MPI_Comm, info: *mut MPI_Info) -> c_int {
     crate::stub("MPI_Comm_get_info")
 }
 
-pub unsafe fn MPI_Comm_group(comm: MPI_Comm, group: *mut MPI_Group) -> c_int {
-    crate::stub("MPI_Comm_group")
-}
-
 pub unsafe fn MPI_Comm_idup(
     comm: MPI_Comm,
     newcomm: *mut MPI_Comm,
@@ -766,19 +762,6 @@ pub unsafe fn MPI_Group_f2c(group: MPI_Fint) -> MPI_Group {
     crate::stub("MPI_Group_f2c")
 }
 
-pub unsafe fn MPI_Group_free(group: *mut MPI_Group) -> c_int {
-    crate::stub("MPI_Group_free")
-}
-
-pub unsafe fn MPI_Group_incl(
-    group: MPI_Group,
-    n: c_int,
-    ranks: *const c_int,
-    newgroup: *mut MPI_Group,
-) -> c_int {
-    crate::stub("MPI_Group_incl")
-}
-
 pub unsafe fn MPI_Group_intersection(
     group1: MPI_Group,
     group2: MPI_Group,
@@ -1058,20 +1041,8 @@ pub unsafe fn MPI_Info_c2f(info: MPI_Info) -> MPI_Fint {
     crate::stub("MPI_Info_c2f")
 }
 
-pub unsafe fn MPI_Info_create(info: *mut MPI_Info) -> c_int {
-    crate::stub("MPI_Info_create")
-}
-
-pub unsafe fn MPI_Info_dup(info: MPI_Info, newinfo: *mut MPI_Info) -> c_int {
-    crate::stub("MPI_Info_dup")
-}
-
 pub unsafe fn MPI_Info_f2c(info: MPI_Fint) -> MPI_Info {
     crate::stub("MPI_Info_f2c")
-}
-
-pub unsafe fn MPI_Info_free(info: *mut MPI_Info) -> c_int {
-    crate::stub("MPI_Info_free")
 }
 
 pub unsafe fn MPI_Init(argc: *mut c_int, argv: *mut *mut *mut c_char) -> c_int {

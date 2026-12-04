@@ -15,8 +15,13 @@ A name is generated when every argument maps to an existing `thunk!` kind: handl
 `*const MPI_Status`, scalars and plain pointers (including `MPI_Aint`, `MPI_Count` and
 `MPI_Offset`, which are signed 64-bit in the default LP64 builds of MPICH and Open MPI and in
 the MPI 5.0 standard ABI; a custom MPICH build can change `MPI_Aint` through `configure`).
+Single-handle out-pointers use the `ho` (only written) and `hio` (passed in and written back)
+kinds, but only for the names in the `OUT_HANDLE_KINDS` allowlist of `gen/classify_stubs.py`,
+which also says for each parameter whether it is `ho` or `hio` (the signature cannot tell). A new
+name is added to the table together with a test. The MPICH arm copies the library's `c_int` slot to
+the caller only when the call returns 0.
 Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers,
-single-handle out-pointers, `MPI_Fint` or an `MPI_File` (a pointer handle in MPICH, so MPI-IO is
+single-handle out-pointers that are not in that table, `MPI_Fint` or an `MPI_File` (a pointer handle in MPICH, so MPI-IO is
 deferred to its own change together with `MPI_File_open`), or are `MPIX_*` extensions (a missing
 symbol must stay a typed stub). Integer constants (`MPI_PROC_NULL`, `MPI_ERR_*`, `MPI_MODE_*`,
 `MPI_COMBINER_*`, ...) pass through untranslated, because the `RSMPI_*` accessors already return

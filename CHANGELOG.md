@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+`thunk!` in `mpi-native-sys` has two new argument kinds for single-handle out-pointers: `ho` (only
+written) and `hio` (passed in and written back). On MPICH the handle goes through a `c_int` slot
+that is copied to the caller only when the call returns 0, so a failed call never changes the
+caller's handle and a pure out is never read; the pointer families pass the caller's pointer
+through. The generator opens `handle-out` names one by one from an allowlist
+(`OUT_HANDLE_KINDS` in `gen/classify_stubs.py`); the first six are carried and tested by the new
+`out_handles` scenario: `MPI_Comm_group`, `MPI_Group_incl`, `MPI_Group_free`, `MPI_Info_create`,
+`MPI_Info_dup` and `MPI_Info_free`. The other `handle-out` names stay stubs, and the hand-written
+out-handle functions (`MPI_Comm_dup`, ...) are unchanged.
+
 Test harness only, no library change: a skipped `MPI_Abort` section of `ci/run-native-scenarios.sh`
 now ends only itself (a later section would still run); the native `errors_return` scenario reports
 when the MPI build accepts the invalid tag (no parameter checking) instead of failing, and does not
