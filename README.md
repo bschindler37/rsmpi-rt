@@ -84,6 +84,11 @@ Fortran datatypes (including the `MPI_MAXLOC`/`MPI_MINLOC` pair types) and the r
 `RSMPI_NO_OP` (one-sided accumulate) and `RSMPI_OP_NULL` stay stubs. The Fortran datatypes are
 returned as the family defines them and are checked against an MPI library built with Fortran
 support.
+MPICH encodes the size of several datatypes in its handle, and `configure` decides that size
+(the Fortran kinds, `long double`, `wchar_t`, `MPI_Aint`, the C and C++ complex types, the
+C `short`/`int`/`long` types). The MPICH table pins the values of an LP64 Linux build with
+default-kind `gfortran`; on an MPICH built without Fortran, with `-fdefault-integer-8` or with
+another `long double`, those accessors return handles that library does not have.
 MPI-IO (`MPI_File_*`) is not carried: `MPI_File` is a pointer handle in MPICH. Integer constants
 pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_MODE_*`,
 `MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, ...) are still stubs. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and

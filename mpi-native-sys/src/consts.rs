@@ -4,6 +4,12 @@
 //! **addresses** of exported `ompi_*` data symbols, read once. Sources: MPICH 5.0.2 and
 //! Intel MPI 2021.19 headers; Open MPI 4.1.6 `mpi.h.in` and binary; `mpi-forum/mpi-abi-stubs`
 //! `d224b2bf` `mpi.h`.
+//!
+//! MPICH's `configure` writes the size of many datatypes into the handle (`0x4c00<size><index>`),
+//! and `MPI_DATATYPE_NULL` when the size is 0 or unknown (`PAC_SET_MPI_TYPE` in
+//! `confdb/aclocal_datatype.m4`). The MPICH table pins the values of an LP64 Linux build with
+//! default-kind `gfortran`; the pair types and `MPI_CHAR`, `MPI_BYTE`, `MPI_PACKED`,
+//! `MPI_SIGNED_CHAR` and the fixed-width integers are the same in every build.
 
 use std::os::raw::c_int;
 
