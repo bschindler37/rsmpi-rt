@@ -4,6 +4,12 @@
 //! **addresses** of exported `ompi_*` data symbols, read once. Sources: MPICH 5.0.2 and
 //! Intel MPI 2021.19 headers; Open MPI 4.1.6 `mpi.h.in` and binary; `mpi-forum/mpi-abi-stubs`
 //! `d224b2bf` `mpi.h`.
+//!
+//! MPICH's `configure` writes the size of many datatypes into the handle (`0x4c00<size><index>`),
+//! and `MPI_DATATYPE_NULL` when the size is 0 or unknown (`PAC_SET_MPI_TYPE` in
+//! `confdb/aclocal_datatype.m4`). The MPICH table pins the values of an LP64 Linux build with
+//! default-kind `gfortran`; the pair types and `MPI_CHAR`, `MPI_BYTE`, `MPI_PACKED`,
+//! `MPI_SIGNED_CHAR` and the fixed-width integers are the same in every build.
 
 use std::os::raw::c_int;
 
@@ -62,6 +68,69 @@ pub struct Consts {
     pub op_min: usize,
     pub op_max: usize,
     pub op_sum: usize,
+    // C datatypes.
+    pub char: usize,
+    pub signed_char: usize,
+    pub unsigned_char: usize,
+    pub short: usize,
+    pub unsigned_short: usize,
+    pub int: usize,
+    pub unsigned: usize,
+    pub long: usize,
+    pub unsigned_long: usize,
+    pub long_long_int: usize,
+    pub unsigned_long_long: usize,
+    pub long_double: usize,
+    pub wchar: usize,
+    pub packed: usize,
+    pub aint: usize,
+    pub count: usize,
+    pub offset: usize,
+    pub c_float_complex: usize,
+    pub c_double_complex: usize,
+    pub c_long_double_complex: usize,
+    pub cxx_bool: usize,
+    pub cxx_float_complex: usize,
+    pub cxx_double_complex: usize,
+    pub cxx_long_double_complex: usize,
+    // MAXLOC/MINLOC pair datatypes.
+    pub float_int: usize,
+    pub double_int: usize,
+    pub long_int: usize,
+    pub two_int: usize,
+    pub short_int: usize,
+    pub long_double_int: usize,
+    // Fortran datatypes.
+    pub integer: usize,
+    pub integer1: usize,
+    pub integer2: usize,
+    pub integer4: usize,
+    pub integer8: usize,
+    pub real: usize,
+    pub real4: usize,
+    pub real8: usize,
+    pub double_precision: usize,
+    pub complex: usize,
+    pub complex8: usize,
+    pub complex16: usize,
+    pub double_complex: usize,
+    pub logical: usize,
+    pub character: usize,
+    pub two_integer: usize,
+    pub two_real: usize,
+    pub two_double_precision: usize,
+    pub real16: usize,
+    pub complex32: usize,
+    // Predefined reduction ops.
+    pub op_prod: usize,
+    pub op_land: usize,
+    pub op_band: usize,
+    pub op_lor: usize,
+    pub op_bor: usize,
+    pub op_lxor: usize,
+    pub op_bxor: usize,
+    pub op_minloc: usize,
+    pub op_maxloc: usize,
     /// Offsets of `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` in the family's `MPI_Status`.
     pub status_offsets: (usize, usize, usize),
 }
@@ -131,6 +200,69 @@ impl Consts {
                 op_max: 0x5800_0001,
                 op_min: 0x5800_0002,
                 op_sum: 0x5800_0003,
+                // C datatypes.
+                char: 0x4c000101,
+                signed_char: 0x4c000118,
+                unsigned_char: 0x4c000102,
+                short: 0x4c000203,
+                unsigned_short: 0x4c000204,
+                int: 0x4c000405,
+                unsigned: 0x4c000406,
+                long: 0x4c000807,
+                unsigned_long: 0x4c000808,
+                long_long_int: 0x4c000809,
+                unsigned_long_long: 0x4c000819,
+                long_double: 0x4c00100c,
+                wchar: 0x4c00040e,
+                packed: 0x4c00010f,
+                aint: 0x4c000843,
+                count: 0x4c000845,
+                offset: 0x4c000844,
+                c_float_complex: 0x4c000840,
+                c_double_complex: 0x4c001041,
+                c_long_double_complex: 0x4c002042,
+                cxx_bool: 0x4c000133,
+                cxx_float_complex: 0x4c000834,
+                cxx_double_complex: 0x4c001035,
+                cxx_long_double_complex: 0x4c002036,
+                // MAXLOC/MINLOC pair datatypes.
+                float_int: 0x8c000000,
+                double_int: 0x8c000001,
+                long_int: 0x8c000002,
+                two_int: 0x4c000816,
+                short_int: 0x8c000003,
+                long_double_int: 0x8c000004,
+                // Fortran datatypes.
+                integer: 0x4c00041b,
+                integer1: 0x4c00012d,
+                integer2: 0x4c00022f,
+                integer4: 0x4c000430,
+                integer8: 0x4c000831,
+                real: 0x4c00041c,
+                real4: 0x4c000427,
+                real8: 0x4c000829,
+                double_precision: 0x4c00081f,
+                complex: 0x4c00081e,
+                complex8: 0x4c000828,
+                complex16: 0x4c00102a,
+                double_complex: 0x4c001022,
+                logical: 0x4c00041d,
+                character: 0x4c00011a,
+                two_integer: 0x4c000820,
+                two_real: 0x4c000821,
+                two_double_precision: 0x4c001023,
+                real16: 0x4c00102b,
+                complex32: 0x4c00202c,
+                // Predefined reduction ops.
+                op_prod: 0x58000004,
+                op_land: 0x58000005,
+                op_band: 0x58000006,
+                op_lor: 0x58000007,
+                op_bor: 0x58000008,
+                op_lxor: 0x58000009,
+                op_bxor: 0x5800000a,
+                op_minloc: 0x5800000b,
+                op_maxloc: 0x5800000c,
                 status_offsets: (8, 12, 16),
             },
             Family::StandardAbi => Consts {
@@ -183,6 +315,69 @@ impl Consts {
                 op_sum: 0x21,
                 op_min: 0x22,
                 op_max: 0x23,
+                // C datatypes.
+                char: 0x243,
+                signed_char: 0x244,
+                unsigned_char: 0x245,
+                short: 0x208,
+                unsigned_short: 0x20c,
+                int: 0x209,
+                unsigned: 0x20d,
+                long: 0x20a,
+                unsigned_long: 0x20e,
+                long_long_int: 0x20b,
+                unsigned_long_long: 0x20f,
+                long_double: 0x220,
+                wchar: 0x23c,
+                packed: 0x207,
+                aint: 0x201,
+                count: 0x202,
+                offset: 0x203,
+                c_float_complex: 0x212,
+                c_double_complex: 0x216,
+                c_long_double_complex: 0x224,
+                cxx_bool: 0x239,
+                cxx_float_complex: 0x213,
+                cxx_double_complex: 0x217,
+                cxx_long_double_complex: 0x225,
+                // MAXLOC/MINLOC pair datatypes.
+                float_int: 0x228,
+                double_int: 0x229,
+                long_int: 0x22a,
+                two_int: 0x22b,
+                short_int: 0x22c,
+                long_double_int: 0x22d,
+                // Fortran datatypes.
+                integer: 0x219,
+                integer1: 0x2c1,
+                integer2: 0x2c9,
+                integer4: 0x2d1,
+                integer8: 0x2d9,
+                real: 0x21a,
+                real4: 0x2d2,
+                real8: 0x2da,
+                double_precision: 0x21c,
+                complex: 0x21b,
+                complex8: 0x2db,
+                complex16: 0x2e3,
+                double_complex: 0x21d,
+                logical: 0x218,
+                character: 0x21e,
+                two_integer: 0x232,
+                two_real: 0x230,
+                two_double_precision: 0x231,
+                real16: 0x2e2,
+                complex32: 0x2eb,
+                // Predefined reduction ops.
+                op_prod: 0x24,
+                op_land: 0x30,
+                op_band: 0x28,
+                op_lor: 0x31,
+                op_bor: 0x29,
+                op_lxor: 0x32,
+                op_bxor: 0x2a,
+                op_minloc: 0x38,
+                op_maxloc: 0x39,
                 status_offsets: (0, 4, 8),
             },
             Family::OpenMpi => Consts {
@@ -237,6 +432,69 @@ impl Consts {
                 op_min: addr("ompi_mpi_op_min"),
                 op_max: addr("ompi_mpi_op_max"),
                 op_sum: addr("ompi_mpi_op_sum"),
+                // C datatypes.
+                char: addr("ompi_mpi_char"),
+                signed_char: addr("ompi_mpi_signed_char"),
+                unsigned_char: addr("ompi_mpi_unsigned_char"),
+                short: addr("ompi_mpi_short"),
+                unsigned_short: addr("ompi_mpi_unsigned_short"),
+                int: addr("ompi_mpi_int"),
+                unsigned: addr("ompi_mpi_unsigned"),
+                long: addr("ompi_mpi_long"),
+                unsigned_long: addr("ompi_mpi_unsigned_long"),
+                long_long_int: addr("ompi_mpi_long_long_int"),
+                unsigned_long_long: addr("ompi_mpi_unsigned_long_long"),
+                long_double: addr("ompi_mpi_long_double"),
+                wchar: addr("ompi_mpi_wchar"),
+                packed: addr("ompi_mpi_packed"),
+                aint: addr("ompi_mpi_aint"),
+                count: addr("ompi_mpi_count"),
+                offset: addr("ompi_mpi_offset"),
+                c_float_complex: addr("ompi_mpi_c_float_complex"),
+                c_double_complex: addr("ompi_mpi_c_double_complex"),
+                c_long_double_complex: addr("ompi_mpi_c_long_double_complex"),
+                cxx_bool: addr("ompi_mpi_cxx_bool"),
+                cxx_float_complex: addr("ompi_mpi_cxx_cplex"),
+                cxx_double_complex: addr("ompi_mpi_cxx_dblcplex"),
+                cxx_long_double_complex: addr("ompi_mpi_cxx_ldblcplex"),
+                // MAXLOC/MINLOC pair datatypes.
+                float_int: addr("ompi_mpi_float_int"),
+                double_int: addr("ompi_mpi_double_int"),
+                long_int: addr("ompi_mpi_long_int"),
+                two_int: addr("ompi_mpi_2int"),
+                short_int: addr("ompi_mpi_short_int"),
+                long_double_int: addr("ompi_mpi_longdbl_int"),
+                // Fortran datatypes.
+                integer: addr("ompi_mpi_integer"),
+                integer1: addr("ompi_mpi_integer1"),
+                integer2: addr("ompi_mpi_integer2"),
+                integer4: addr("ompi_mpi_integer4"),
+                integer8: addr("ompi_mpi_integer8"),
+                real: addr("ompi_mpi_real"),
+                real4: addr("ompi_mpi_real4"),
+                real8: addr("ompi_mpi_real8"),
+                double_precision: addr("ompi_mpi_dblprec"),
+                complex: addr("ompi_mpi_cplex"),
+                complex8: addr("ompi_mpi_complex8"),
+                complex16: addr("ompi_mpi_complex16"),
+                double_complex: addr("ompi_mpi_dblcplex"),
+                logical: addr("ompi_mpi_logical"),
+                character: addr("ompi_mpi_character"),
+                two_integer: addr("ompi_mpi_2integer"),
+                two_real: addr("ompi_mpi_2real"),
+                two_double_precision: addr("ompi_mpi_2dblprec"),
+                real16: addr("ompi_mpi_real16"),
+                complex32: addr("ompi_mpi_complex32"),
+                // Predefined reduction ops.
+                op_prod: addr("ompi_mpi_op_prod"),
+                op_land: addr("ompi_mpi_op_land"),
+                op_band: addr("ompi_mpi_op_band"),
+                op_lor: addr("ompi_mpi_op_lor"),
+                op_bor: addr("ompi_mpi_op_bor"),
+                op_lxor: addr("ompi_mpi_op_lxor"),
+                op_bxor: addr("ompi_mpi_op_bxor"),
+                op_minloc: addr("ompi_mpi_op_minloc"),
+                op_maxloc: addr("ompi_mpi_op_maxloc"),
                 status_offsets: (0, 4, 8),
             },
         }
@@ -295,9 +553,192 @@ mod tests {
         for op in ["ompi_mpi_op_min", "ompi_mpi_op_max", "ompi_mpi_op_sum"] {
             assert_eq!(seen.iter().filter(|n| *n == op).count(), 1, "{op}");
         }
+        // No symbol is read twice (the aliases `LONG_LONG` and `C_COMPLEX` share a field) and
+        // every one is an `ompi_` data symbol.
+        let mut unique = seen.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), seen.len(), "a symbol was resolved twice");
+        assert!(seen.iter().all(|n| n.starts_with("ompi_")));
+        for symbol in [
+            "ompi_mpi_long",
+            "ompi_mpi_op_prod",
+            "ompi_mpi_op_maxloc",
+            "ompi_mpi_op_minloc",
+            "ompi_mpi_longdbl_int",
+            "ompi_mpi_2int",
+            "ompi_mpi_integer4",
+            "ompi_mpi_dblprec",
+            "ompi_mpi_2dblprec",
+            "ompi_mpi_real16",
+            "ompi_mpi_complex32",
+        ] {
+            assert!(seen.iter().any(|n| n == symbol), "{symbol} not resolved");
+        }
         assert_ne!(o.comm_world, o.comm_self);
         assert!(o.op_min != o.op_max && o.op_max != o.op_sum && o.op_min != o.op_sum);
         assert_eq!((o.tag_ub, o.status_ignore, o.proc_null), (0, 0, -2));
+    }
+
+    /// Every datatype field added with the C, C++ and Fortran constants, with the size in
+    /// bytes of the C or Fortran type it names (pair types: the two members, no padding;
+    /// `None` where the size depends on the platform).
+    macro_rules! carried_datatypes {
+        ($c:expr) => {{
+            let c = &$c;
+            vec![
+                ("char", c.char, Some(1)),
+                ("signed_char", c.signed_char, Some(1)),
+                ("unsigned_char", c.unsigned_char, Some(1)),
+                ("short", c.short, Some(2)),
+                ("unsigned_short", c.unsigned_short, Some(2)),
+                ("int", c.int, Some(4)),
+                ("unsigned", c.unsigned, Some(4)),
+                ("long", c.long, Some(8)),
+                ("unsigned_long", c.unsigned_long, Some(8)),
+                ("long_long_int", c.long_long_int, Some(8)),
+                ("unsigned_long_long", c.unsigned_long_long, Some(8)),
+                ("long_double", c.long_double, None),
+                ("wchar", c.wchar, Some(4)),
+                ("packed", c.packed, Some(1)),
+                ("aint", c.aint, Some(8)),
+                ("count", c.count, Some(8)),
+                ("offset", c.offset, Some(8)),
+                ("c_float_complex", c.c_float_complex, Some(8)),
+                ("c_double_complex", c.c_double_complex, Some(16)),
+                ("c_long_double_complex", c.c_long_double_complex, None),
+                ("cxx_bool", c.cxx_bool, Some(1)),
+                ("cxx_float_complex", c.cxx_float_complex, Some(8)),
+                ("cxx_double_complex", c.cxx_double_complex, Some(16)),
+                ("cxx_long_double_complex", c.cxx_long_double_complex, None),
+                ("float_int", c.float_int, Some(8)),
+                ("double_int", c.double_int, Some(12)),
+                ("long_int", c.long_int, Some(12)),
+                ("short_int", c.short_int, Some(6)),
+                ("two_int", c.two_int, Some(8)),
+                ("long_double_int", c.long_double_int, None),
+                ("integer", c.integer, Some(4)),
+                ("integer1", c.integer1, Some(1)),
+                ("integer2", c.integer2, Some(2)),
+                ("integer4", c.integer4, Some(4)),
+                ("integer8", c.integer8, Some(8)),
+                ("real", c.real, Some(4)),
+                ("real4", c.real4, Some(4)),
+                ("real8", c.real8, Some(8)),
+                ("double_precision", c.double_precision, Some(8)),
+                ("complex", c.complex, Some(8)),
+                ("complex8", c.complex8, Some(8)),
+                ("real16", c.real16, Some(16)),
+                ("complex16", c.complex16, Some(16)),
+                ("complex32", c.complex32, Some(32)),
+                ("double_complex", c.double_complex, Some(16)),
+                ("logical", c.logical, Some(4)),
+                ("character", c.character, Some(1)),
+                ("two_integer", c.two_integer, Some(8)),
+                ("two_real", c.two_real, Some(8)),
+                ("two_double_precision", c.two_double_precision, Some(16)),
+            ]
+        }};
+    }
+
+    /// The reduction ops added with the datatypes.
+    macro_rules! carried_ops {
+        ($c:expr) => {{
+            let c = &$c;
+            vec![
+                ("op_prod", c.op_prod),
+                ("op_land", c.op_land),
+                ("op_band", c.op_band),
+                ("op_lor", c.op_lor),
+                ("op_bor", c.op_bor),
+                ("op_lxor", c.op_lxor),
+                ("op_bxor", c.op_bxor),
+                ("op_minloc", c.op_minloc),
+                ("op_maxloc", c.op_maxloc),
+            ]
+        }};
+    }
+
+    #[test]
+    fn mpich_scalar_datatype_handles_encode_their_size() {
+        // `0x4c00ssnn`: builtin datatype, `ss` the size in bytes. The pair types are the
+        // "direct" kind (`0x8c...`) and carry no size.
+        let m = Consts::for_family(Family::Mpich, |_| unreachable!());
+        for (name, h, size) in carried_datatypes!(m) {
+            let h = h as u32;
+            let pair = [
+                "float_int",
+                "double_int",
+                "long_int",
+                "short_int",
+                "long_double_int",
+            ];
+            if pair.contains(&name) {
+                assert_eq!(
+                    h >> 24,
+                    0x8c,
+                    "{name} = {h:#x}: pair types are direct handles"
+                );
+                continue;
+            }
+            assert_eq!(h >> 24, 0x4c, "{name} = {h:#x}: not a builtin datatype");
+            if let Some(size) = size {
+                assert_eq!(((h >> 8) & 0xff) as usize, size, "{name} = {h:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn standard_abi_datatype_and_op_handles_are_in_their_ranges() {
+        let a = Consts::for_family(Family::StandardAbi, |_| unreachable!());
+        for (name, h, _) in carried_datatypes!(a) {
+            // `0x200` is MPI_DATATYPE_NULL; the predefined datatypes are `0x201..=0x2ff`.
+            assert!((0x201..=0x2ff).contains(&h), "{name} = {h:#x}");
+        }
+        for (name, h) in carried_ops!(a) {
+            assert!((0x21..=0x3f).contains(&h), "{name} = {h:#x}");
+        }
+    }
+
+    #[test]
+    fn carried_datatype_and_op_handles_are_distinct_in_every_family() {
+        for family in [Family::Mpich, Family::StandardAbi, Family::OpenMpi] {
+            let mut next = 0x1000;
+            let c = Consts::for_family(family, |_| {
+                next += 0x100;
+                next
+            });
+            let mut all: Vec<(&str, usize)> = carried_datatypes!(c)
+                .into_iter()
+                .map(|(n, h, _)| (n, h))
+                .collect();
+            all.extend(carried_ops!(c));
+            // The handles that were carried before.
+            all.extend([
+                ("byte", c.byte),
+                ("int8_t", c.int8_t),
+                ("int16_t", c.int16_t),
+                ("int32_t", c.int32_t),
+                ("int64_t", c.int64_t),
+                ("uint8_t", c.uint8_t),
+                ("uint16_t", c.uint16_t),
+                ("uint32_t", c.uint32_t),
+                ("uint64_t", c.uint64_t),
+                ("float", c.float),
+                ("double", c.double),
+                ("c_bool", c.c_bool),
+                ("op_min", c.op_min),
+                ("op_max", c.op_max),
+                ("op_sum", c.op_sum),
+                ("datatype_null", c.datatype_null),
+            ]);
+            let mut seen = std::collections::HashMap::new();
+            for (name, h) in all {
+                if let Some(other) = seen.insert(h, name) {
+                    panic!("{family:?}: {name} and {other} share the handle {h:#x}");
+                }
+            }
+        }
     }
 
     #[test]

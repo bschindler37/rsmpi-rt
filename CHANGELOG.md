@@ -9,8 +9,7 @@ make the safe call then; `examples/errors_return.rs` requires the failing-call b
 skip markers are read from the Rust sources by the scripts instead of being copied.
 
 The `mpi-native-sys-backend` carries these collectives for real, on all three families:
-`MPI_Allreduce` (with the `MPI_MIN`, `MPI_MAX` and `MPI_SUM` op handles; the other ops stay
-stubs), `MPI_Bcast`, `MPI_Allgather`, `MPI_Alltoallv` and `MPI_Iprobe`. `MPI_Probe` and the
+`MPI_Allreduce` (`MPI_MIN`, `MPI_MAX` and `MPI_SUM` first; more ops below), `MPI_Bcast`, `MPI_Allgather`, `MPI_Alltoallv` and `MPI_Iprobe`. `MPI_Probe` and the
 functions not listed below are still stubs. `ci/run-native-scenarios.sh` and the `Native backend` workflow
 run them under `mpiexec` on MPICH and Open MPI.
 
@@ -48,6 +47,19 @@ outputs now start zero-filled. `receive`, `matched_receive`, `send_receive` (gen
 types, which cannot be zero-filled), `matched_receive_vec` and `Group::translate_rank` check the
 return code and panic with the MPI function name and error code instead. No public signature
 changes; error reporting for every other call is unchanged (still silent) and left for a follow-up.
+
+The predefined datatype constants are carried on all three families: the C types (`MPI_CHAR` to
+`MPI_UNSIGNED_LONG_LONG`, `MPI_LONG_DOUBLE`, `MPI_WCHAR`, `MPI_PACKED`, `MPI_AINT`, `MPI_COUNT`,
+`MPI_OFFSET`, the C and C++ complex types and `MPI_CXX_BOOL`), the `MPI_MAXLOC`/`MPI_MINLOC` pair
+types (`MPI_FLOAT_INT`, `MPI_DOUBLE_INT`, `MPI_LONG_INT`, `MPI_SHORT_INT`, `MPI_2INT`,
+`MPI_LONG_DOUBLE_INT`) and the Fortran types (`MPI_INTEGER`, `MPI_INTEGER1`/`2`/`4`/`8`, `MPI_REAL`,
+`MPI_REAL4`/`8`/`16`, `MPI_DOUBLE_PRECISION`, `MPI_COMPLEX`, `MPI_COMPLEX8`/`16`/`32`,
+`MPI_DOUBLE_COMPLEX`, `MPI_LOGICAL`, `MPI_CHARACTER`, `MPI_2INTEGER`, `MPI_2REAL`,
+`MPI_2DOUBLE_PRECISION`). `MPI_Allreduce` now accepts `MPI_PROD`, `MPI_LAND`, `MPI_LOR`,
+`MPI_LXOR`, `MPI_BAND`, `MPI_BOR`, `MPI_BXOR`, `MPI_MAXLOC` and `MPI_MINLOC` as well. The Fortran
+datatypes are returned as the family defines them; the scenarios assume an MPI library built
+with Fortran support. `MPI_REPLACE`, `MPI_NO_OP` (one-sided accumulate) and `MPI_OP_NULL` stay
+stubs.
 
 ## 0.9.0
 

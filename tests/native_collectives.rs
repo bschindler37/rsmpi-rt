@@ -28,7 +28,10 @@
 //! run stops at the first failing scenario; it never hangs.
 
 use std::{
-    mem::ManuallyDrop,
+    collections::HashSet,
+    ffi::CStr,
+    mem::{size_of, ManuallyDrop},
+    os::raw::{c_char, c_int, c_long, c_short, c_uint, c_void},
     panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
     ptr,
 };
@@ -60,6 +63,13 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("all_to_all_varcount", all_to_all_varcount),
     ("generated_thunks", generated_thunks),
     ("errors_return", errors_return),
+    ("predefined_datatypes", predefined_datatypes),
+    (
+        "all_reduce_arithmetic_and_bit_ops",
+        all_reduce_arithmetic_and_bit_ops,
+    ),
+    ("all_reduce_logical_ops", all_reduce_logical_ops),
+    ("all_reduce_maxloc_minloc", all_reduce_maxloc_minloc),
 ];
 
 fn main() {
@@ -553,4 +563,403 @@ fn errors_return(comm: &SimpleCommunicator) {
     let mut sum = 0i32;
     dup.all_reduce_into(&1, &mut sum, SystemOperation::sum());
     assert_eq!(sum, dup.size(), "all_reduce after the error path");
+}
+
+/// `size_of` of C `long double`: 16 bytes on x86-64 and on AArch64 Linux, 8 on Apple silicon
+/// and on Windows.
+const LONG_DOUBLE_SIZE: usize = if cfg!(any(
+    all(target_arch = "aarch64", target_vendor = "apple"),
+    windows
+)) {
+    8
+} else {
+    16
+};
+/// `size_of` of C `wchar_t`.
+const WCHAR_SIZE: usize = if cfg!(windows) { 2 } else { 4 };
+
+/// One predefined datatype: its accessor, the `MPI_Type_get_name` name, and the
+/// size in bytes of the data it describes (`MPI_Type_size`).
+struct Predefined {
+    accessor: &'static str,
+    datatype: fn() -> ffi::MPI_Datatype,
+    /// The name `MPI_Type_get_name` returns. Both CI libraries name `LONG_LONG` as
+    /// `MPI_LONG_LONG_INT` and `C_FLOAT_COMPLEX` as `MPI_C_COMPLEX`, as the aliases of the
+    /// C header share one handle.
+    name: &'static str,
+    size: usize,
+    /// Shares its handle with the previous entry.
+    alias: bool,
+}
+
+macro_rules! predefined {
+    ($accessor:ident, $name:literal, $size:expr) => {
+        Predefined {
+            accessor: stringify!($accessor),
+            datatype: ffi::$accessor,
+            name: $name,
+            size: $size,
+            alias: false,
+        }
+    };
+    // A second spelling of the previous entry's handle.
+    (alias $accessor:ident, $name:literal, $size:expr) => {
+        Predefined {
+            accessor: stringify!($accessor),
+            datatype: ffi::$accessor,
+            name: $name,
+            size: $size,
+            alias: true,
+        }
+    };
+}
+
+/// The datatypes carried with the constants. The Fortran sizes are the standard kinds
+/// (`INTEGER4` is 4 bytes; `REAL16` and `COMPLEX32` are 16 and 32 bytes on both CI libraries); the scenario assumes an MPI library built with Fortran support.
+fn predefined_table() -> Vec<Predefined> {
+    vec![
+        predefined!(RSMPI_CHAR, "MPI_CHAR", 1),
+        predefined!(RSMPI_SIGNED_CHAR, "MPI_SIGNED_CHAR", 1),
+        predefined!(RSMPI_UNSIGNED_CHAR, "MPI_UNSIGNED_CHAR", 1),
+        predefined!(RSMPI_SHORT, "MPI_SHORT", size_of::<c_short>()),
+        predefined!(
+            RSMPI_UNSIGNED_SHORT,
+            "MPI_UNSIGNED_SHORT",
+            size_of::<c_short>()
+        ),
+        predefined!(RSMPI_INT, "MPI_INT", size_of::<c_int>()),
+        predefined!(RSMPI_UNSIGNED, "MPI_UNSIGNED", size_of::<c_uint>()),
+        predefined!(RSMPI_LONG, "MPI_LONG", size_of::<c_long>()),
+        predefined!(
+            RSMPI_UNSIGNED_LONG,
+            "MPI_UNSIGNED_LONG",
+            size_of::<c_long>()
+        ),
+        predefined!(RSMPI_LONG_LONG, "MPI_LONG_LONG_INT", 8),
+        predefined!(alias RSMPI_LONG_LONG_INT, "MPI_LONG_LONG_INT", 8),
+        predefined!(RSMPI_UNSIGNED_LONG_LONG, "MPI_UNSIGNED_LONG_LONG", 8),
+        predefined!(RSMPI_LONG_DOUBLE, "MPI_LONG_DOUBLE", LONG_DOUBLE_SIZE),
+        predefined!(RSMPI_WCHAR, "MPI_WCHAR", WCHAR_SIZE),
+        predefined!(RSMPI_PACKED, "MPI_PACKED", 1),
+        predefined!(RSMPI_AINT, "MPI_AINT", size_of::<ffi::MPI_Aint>()),
+        predefined!(RSMPI_COUNT, "MPI_COUNT", size_of::<ffi::MPI_Count>()),
+        predefined!(RSMPI_OFFSET, "MPI_OFFSET", size_of::<ffi::MPI_Offset>()),
+        predefined!(RSMPI_C_COMPLEX, "MPI_C_COMPLEX", 8),
+        predefined!(alias RSMPI_C_FLOAT_COMPLEX, "MPI_C_COMPLEX", 8),
+        predefined!(RSMPI_C_DOUBLE_COMPLEX, "MPI_C_DOUBLE_COMPLEX", 16),
+        predefined!(
+            RSMPI_C_LONG_DOUBLE_COMPLEX,
+            "MPI_C_LONG_DOUBLE_COMPLEX",
+            2 * LONG_DOUBLE_SIZE
+        ),
+        predefined!(RSMPI_CXX_BOOL, "MPI_CXX_BOOL", 1),
+        predefined!(RSMPI_CXX_FLOAT_COMPLEX, "MPI_CXX_FLOAT_COMPLEX", 8),
+        predefined!(RSMPI_CXX_DOUBLE_COMPLEX, "MPI_CXX_DOUBLE_COMPLEX", 16),
+        predefined!(
+            RSMPI_CXX_LONG_DOUBLE_COMPLEX,
+            "MPI_CXX_LONG_DOUBLE_COMPLEX",
+            2 * LONG_DOUBLE_SIZE
+        ),
+        // The pair types: `MPI_Type_size` counts the two members, without padding.
+        predefined!(RSMPI_FLOAT_INT, "MPI_FLOAT_INT", 4 + 4),
+        predefined!(RSMPI_DOUBLE_INT, "MPI_DOUBLE_INT", 8 + 4),
+        predefined!(RSMPI_LONG_INT, "MPI_LONG_INT", size_of::<c_long>() + 4),
+        predefined!(RSMPI_SHORT_INT, "MPI_SHORT_INT", size_of::<c_short>() + 4),
+        predefined!(RSMPI_2INT, "MPI_2INT", 4 + 4),
+        predefined!(
+            RSMPI_LONG_DOUBLE_INT,
+            "MPI_LONG_DOUBLE_INT",
+            LONG_DOUBLE_SIZE + 4
+        ),
+        // Fortran.
+        predefined!(RSMPI_INTEGER, "MPI_INTEGER", 4),
+        predefined!(RSMPI_INTEGER1, "MPI_INTEGER1", 1),
+        predefined!(RSMPI_INTEGER2, "MPI_INTEGER2", 2),
+        predefined!(RSMPI_INTEGER4, "MPI_INTEGER4", 4),
+        predefined!(RSMPI_INTEGER8, "MPI_INTEGER8", 8),
+        predefined!(RSMPI_REAL, "MPI_REAL", 4),
+        predefined!(RSMPI_REAL4, "MPI_REAL4", 4),
+        predefined!(RSMPI_REAL8, "MPI_REAL8", 8),
+        predefined!(RSMPI_DOUBLE_PRECISION, "MPI_DOUBLE_PRECISION", 8),
+        predefined!(RSMPI_COMPLEX, "MPI_COMPLEX", 8),
+        predefined!(RSMPI_COMPLEX8, "MPI_COMPLEX8", 8),
+        predefined!(RSMPI_REAL16, "MPI_REAL16", 16),
+        predefined!(RSMPI_COMPLEX16, "MPI_COMPLEX16", 16),
+        predefined!(RSMPI_COMPLEX32, "MPI_COMPLEX32", 32),
+        predefined!(RSMPI_DOUBLE_COMPLEX, "MPI_DOUBLE_COMPLEX", 16),
+        predefined!(RSMPI_LOGICAL, "MPI_LOGICAL", 4),
+        predefined!(RSMPI_CHARACTER, "MPI_CHARACTER", 1),
+        predefined!(RSMPI_2INTEGER, "MPI_2INTEGER", 8),
+        predefined!(RSMPI_2REAL, "MPI_2REAL", 8),
+        predefined!(RSMPI_2DOUBLE_PRECISION, "MPI_2DOUBLE_PRECISION", 16),
+    ]
+}
+
+/// Every carried predefined datatype reports its standard name and the size of its C (or
+/// Fortran) type, is not `MPI_DATATYPE_NULL`, and differs from every other one except the
+/// two C aliases that name the same type.
+fn predefined_datatypes(_comm: &SimpleCommunicator) {
+    let table = predefined_table();
+    let null = ffi::RSMPI_DATATYPE_NULL();
+    let mut seen = HashSet::new();
+    for entry in &table {
+        let datatype = (entry.datatype)();
+        let accessor = entry.accessor;
+        assert_ne!(datatype, null, "{accessor} is MPI_DATATYPE_NULL");
+
+        let mut buffer = [0 as c_char; ffi::RSMPI_MAX_OBJECT_NAME];
+        let mut length: c_int = -1;
+        check(
+            unsafe { ffi::MPI_Type_get_name(datatype, buffer.as_mut_ptr(), &mut length) },
+            "MPI_Type_get_name",
+        );
+        let name = unsafe { CStr::from_ptr(buffer.as_ptr()) }
+            .to_str()
+            .unwrap_or("<not UTF-8>");
+        assert_eq!(name, entry.name, "{accessor}: MPI_Type_get_name");
+        assert_eq!(length as usize, name.len(), "{accessor}: name length");
+
+        let mut size: c_int = -1;
+        check(
+            unsafe { ffi::MPI_Type_size(datatype, &mut size) },
+            "MPI_Type_size",
+        );
+        assert_eq!(size as usize, entry.size, "{accessor}: MPI_Type_size");
+
+        // The aliases of the C header share one handle; everything else is distinct.
+        assert!(
+            seen.insert(datatype) || entry.alias,
+            "{accessor}: handle {datatype:#x} duplicates another datatype"
+        );
+    }
+    assert_eq!(
+        ffi::RSMPI_LONG_LONG(),
+        ffi::RSMPI_LONG_LONG_INT(),
+        "LONG_LONG alias"
+    );
+    assert_eq!(
+        ffi::RSMPI_C_COMPLEX(),
+        ffi::RSMPI_C_FLOAT_COMPLEX(),
+        "C_COMPLEX alias"
+    );
+}
+
+/// `MPI_Allreduce` of one element through the raw `ffi`, as a host would call it.
+fn raw_all_reduce<T: Copy>(
+    comm: &SimpleCommunicator,
+    value: T,
+    datatype: ffi::MPI_Datatype,
+    op: ffi::MPI_Op,
+) -> T {
+    let mut result = value;
+    check(
+        unsafe {
+            ffi::MPI_Allreduce(
+                &value as *const T as *const c_void,
+                &mut result as *mut T as *mut c_void,
+                1,
+                datatype,
+                op,
+                comm.as_raw(),
+            )
+        },
+        "MPI_Allreduce",
+    );
+    result
+}
+
+/// A named op handle and the fold that gives its expected result.
+type NamedOp<T> = (&'static str, ffi::MPI_Op, fn(T, T) -> T);
+
+/// `ops`: name, op handle, fold over the values of all ranks. The inputs are asserted to give
+/// pairwise different results, so swapping two op handles cannot pass.
+fn check_ops<T: Copy + PartialEq + std::fmt::Debug>(
+    comm: &SimpleCommunicator,
+    what: &str,
+    datatype: ffi::MPI_Datatype,
+    value: impl Fn(i32) -> T,
+    ops: &[NamedOp<T>],
+) {
+    let all: Vec<T> = (0..comm.size()).map(&value).collect();
+    let expected: Vec<T> = ops
+        .iter()
+        .map(|(_, _, f)| all[1..].iter().fold(all[0], |a, &b| f(a, b)))
+        .collect();
+    for i in 0..expected.len() {
+        for j in 0..i {
+            assert_ne!(
+                expected[i], expected[j],
+                "{what}: the inputs do not tell {} from {}",
+                ops[i].0, ops[j].0
+            );
+        }
+    }
+    for ((name, op, _), expected) in ops.iter().zip(expected) {
+        let got = raw_all_reduce(comm, value(comm.rank()), datatype, *op);
+        assert_eq!(got, expected, "{what}: {name}");
+    }
+}
+
+/// `PROD`, `BAND`, `BOR` and `BXOR`. The product differs from the sum (and from `MAX`), and
+/// the three bit operations differ on the chosen bit patterns at 2 and 4 ranks.
+fn all_reduce_arithmetic_and_bit_ops(comm: &SimpleCommunicator) {
+    check_ops(
+        comm,
+        "prod i32",
+        ffi::RSMPI_INT(),
+        |r| r + 2,
+        &[
+            ("prod", ffi::RSMPI_PROD(), |a, b| a * b),
+            ("sum", ffi::RSMPI_SUM(), |a, b| a + b),
+            ("max", ffi::RSMPI_MAX(), |a: i32, b| a.max(b)),
+        ],
+    );
+    check_ops(
+        comm,
+        "prod f64",
+        ffi::RSMPI_DOUBLE(),
+        |r| 1.5 + r as f64,
+        &[
+            ("prod", ffi::RSMPI_PROD(), |a, b| a * b),
+            ("sum", ffi::RSMPI_SUM(), |a, b| a + b),
+        ],
+    );
+    // Unsigned, with the top bit set on every rank so that a signed datatype or a logical
+    // operation would give another answer. Rank r clears bit r + 8 and sets bit r (r < 4):
+    // AND clears bits 8..12 and the low bits, OR keeps the high pattern and the low nibble,
+    // XOR is the parity of the contributions.
+    check_ops(
+        comm,
+        "bit ops u32",
+        ffi::RSMPI_UNSIGNED(),
+        |r| (0xf000_0f00u32 & !(1 << (r + 8))) | (1 << r) | 0x8000_0000,
+        &[
+            ("band", ffi::RSMPI_BAND(), |a, b| a & b),
+            ("bor", ffi::RSMPI_BOR(), |a, b| a | b),
+            ("bxor", ffi::RSMPI_BXOR(), |a, b| a ^ b),
+        ],
+    );
+    // The same on a one-byte datatype (every rank also has bit 7 set).
+    check_ops(
+        comm,
+        "bit ops u8",
+        ffi::RSMPI_UNSIGNED_CHAR(),
+        |r| 0x80u8 | (1 << r) | 0x30,
+        &[
+            ("band", ffi::RSMPI_BAND(), |a, b| a & b),
+            ("bor", ffi::RSMPI_BOR(), |a, b| a | b),
+            ("bxor", ffi::RSMPI_BXOR(), |a, b| a ^ b),
+        ],
+    );
+}
+
+/// `LAND`, `LOR` and `LXOR` on C `int`, on three input sets. All ranks non-zero, with values
+/// whose bitwise AND is 0 (so `LAND` is not `BAND`); exactly one rank non-zero; all zero.
+fn all_reduce_logical_ops(comm: &SimpleCommunicator) {
+    let int = ffi::RSMPI_INT();
+    let (land, lor, lxor) = (ffi::RSMPI_LAND(), ffi::RSMPI_LOR(), ffi::RSMPI_LXOR());
+    let size = comm.size();
+    let rank = comm.rank();
+    // (inputs, expected LAND, LOR, LXOR as booleans)
+    let sets: [(&str, i32, [bool; 3]); 3] = [
+        // 2, 4, 8, 16: pairwise disjoint bits, all non-zero. LXOR is the parity of `size`.
+        ("all non-zero", 2 << rank, [true, true, size % 2 == 1]),
+        // Only rank 1 contributes a non-zero value.
+        (
+            "one non-zero",
+            if rank == 1 { 3 } else { 0 },
+            [false, true, true],
+        ),
+        ("all zero", 0, [false, false, false]),
+    ];
+    for (what, mine, expected) in sets {
+        for ((name, op), expected) in [("land", land), ("lor", lor), ("lxor", lxor)]
+            .into_iter()
+            .zip(expected)
+        {
+            let got = raw_all_reduce(comm, mine, int, op);
+            assert!(
+                got == 0 || got == 1,
+                "{what} {name}: result {got} is not 0 or 1"
+            );
+            assert_eq!(got == 1, expected, "{what} {name}");
+        }
+    }
+}
+
+/// A value and the index that came with it, as `MPI_DOUBLE_INT`, `MPI_FLOAT_INT`, ... lay out.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pair<V: Copy> {
+    value: V,
+    index: c_int,
+}
+
+/// `MAXLOC` and `MINLOC` of `Pair<V>` with the pair datatype `datatype`. `value(rank, set)`
+/// gives the values; the first set has a tie for the maximum at ranks 1 and 2 (4 ranks) and the
+/// second ties for both extremes (ranks 0 and 2, ranks 1 and 3). The index of a tie is the smaller one.
+fn check_maxloc_minloc<V>(
+    comm: &SimpleCommunicator,
+    what: &str,
+    datatype: ffi::MPI_Datatype,
+    value: impl Fn(i32, usize) -> V,
+) where
+    V: Copy + PartialOrd + std::fmt::Debug,
+{
+    for set in 0..2 {
+        let all: Vec<Pair<V>> = (0..comm.size())
+            .map(|r| Pair {
+                value: value(r, set),
+                index: 100 + r,
+            })
+            .collect();
+        let pick = |better: fn(&V, &V) -> bool| {
+            all.iter().copied().fold(all[0], |best, p| {
+                if better(&p.value, &best.value) {
+                    p
+                } else {
+                    best
+                }
+            })
+        };
+        let max = pick(|a, b| a > b);
+        let min = pick(|a, b| a < b);
+        assert_ne!(
+            max, min,
+            "{what} set {set}: inputs do not tell max from min"
+        );
+        let mine = all[comm.rank() as usize];
+        assert_eq!(
+            raw_all_reduce(comm, mine, datatype, ffi::RSMPI_MAXLOC()),
+            max,
+            "{what} set {set}: maxloc"
+        );
+        assert_eq!(
+            raw_all_reduce(comm, mine, datatype, ffi::RSMPI_MINLOC()),
+            min,
+            "{what} set {set}: minloc"
+        );
+    }
+}
+
+fn all_reduce_maxloc_minloc(comm: &SimpleCommunicator) {
+    // Set 0: 3, 9, 9, 1 (a tie for the maximum, the smaller rank wins; at 2 ranks 3, 9).
+    // Set 1: 2, 5, 2, 5 (ties for both extremes at 4 ranks; at 2 ranks 2, 5).
+    fn values(rank: i32, set: usize) -> i32 {
+        let table: [[i32; 4]; 2] = [[3, 9, 9, 1], [2, 5, 2, 5]];
+        table[set][rank as usize % 4]
+    }
+    check_maxloc_minloc(comm, "double_int", ffi::RSMPI_DOUBLE_INT(), |r, s| {
+        values(r, s) as f64 + 0.5
+    });
+    check_maxloc_minloc(comm, "float_int", ffi::RSMPI_FLOAT_INT(), |r, s| {
+        values(r, s) as f32 + 0.5
+    });
+    check_maxloc_minloc(comm, "long_int", ffi::RSMPI_LONG_INT(), |r, s| {
+        (values(r, s) as c_long) << 33
+    });
+    check_maxloc_minloc(comm, "short_int", ffi::RSMPI_SHORT_INT(), |r, s| {
+        values(r, s) as c_short * 1000
+    });
+    check_maxloc_minloc(comm, "2int", ffi::RSMPI_2INT(), |r, s| values(r, s) - 50);
 }
