@@ -108,8 +108,9 @@ mod tests {
     fn stubs_panic_with_a_typed_payload_and_are_counted() {
         let cases = stub_cases! {
             // Neighbours of `MPI_Allreduce`.
-            "PROD_fn" => RSMPI_PROD_fn(),
-            "LAND_fn" => RSMPI_LAND_fn(),
+            // The ops of one-sided accumulate stay stubs (windows are not carried).
+            "REPLACE_fn" => RSMPI_REPLACE_fn(),
+            "NO_OP_fn" => RSMPI_NO_OP_fn(),
             "Iallreduce" => MPI_Iallreduce(
                 std::ptr::null(), std::ptr::null_mut(), 0, 0, 0, 0, std::ptr::null_mut(),
             ),

@@ -1,7 +1,15 @@
 #!/bin/bash
-# Symbol guard: every carried `thunk!(NAME` must be exported by the MPI library the scenarios
+# Symbol guard: every carried function must be exported by the MPI library the scenarios
 # loaded. A function that is a C macro there (e.g. Open MPI's MPI_Aint_add) has no symbol and
 # would fail at its first call. Usage: ci/check-native-symbols.sh <scenario-output-log>
+#
+# Carried names come from two forms in the sources: `thunk!(NAME` (generated and mechanical
+# functions) and the literal `resolve(lib, "NAME")` of the hand-written functions. The source is
+# read with whitespace collapsed, so a call that rustfmt breaks over lines is still seen. Any
+# other `resolve(lib, ...)` argument is a hard failure (a name the guard cannot read would go
+# unchecked), except `csym`, the macro-internal variable inside `thunk!` itself. Data symbols
+# resolved through `addr("ompi_...")` in consts.rs are not functions and are not in the default
+# source list: a missing one is already an error when the library loads.
 #
 # It cannot pass while checking nothing: a reported library whose path cannot be parsed, a
 # failing `nm`, or an empty thunk list all fail. The only skip is the scenario's dedicated
@@ -57,7 +65,41 @@ for source in ${sources}; do
     exit 1
   fi
 done
-sed 's/thunk!(//' "${tmp}/raw" | sort -u >"${tmp}/carried"
+sed 's/thunk!(//' "${tmp}/raw" | sort -u >"${tmp}/thunks"
+
+# Hand-written functions: every `resolve(<anything>, ...)` call whatever its first argument is
+# called, whitespace collapsed first; only the definition `fn resolve(...)` is excluded.
+# Each step writes a file, so a failing grep is not hidden by the last command of a pipe.
+: >"${tmp}/calls"
+for source in ${sources}; do
+  tr -s ' \t\n' ' ' <"${source}" >"${tmp}/flat"
+  status=0
+  grep -o '\(fn \)\{0,1\}resolve([^)]*)' "${tmp}/flat" >"${tmp}/found" || status=$?
+  if [ "${status}" -gt 1 ]; then
+    echo "symbol guard: grep failed on ${source}" >&2
+    exit 1
+  fi
+  status=0
+  grep -v '^fn ' "${tmp}/found" >"${tmp}/found2" || status=$?
+  if [ "${status}" -gt 1 ]; then
+    echo "symbol guard: grep failed on ${source}" >&2
+    exit 1
+  fi
+  tr -d ' ' <"${tmp}/found2" | sed 's/,)$/)/' >>"${tmp}/calls"
+done
+status=0
+grep -vE '^resolve\([A-Za-z_][A-Za-z0-9_]*,("[A-Za-z0-9_]+"|csym)\)$' "${tmp}/calls" >"${tmp}/unreadable" || status=$?
+if [ "${status}" -gt 1 ]; then
+  echo "symbol guard: grep failed on the resolve calls" >&2
+  exit 1
+fi
+if [ -s "${tmp}/unreadable" ]; then
+  echo "symbol guard: resolve call(s) with a name the guard cannot read:" >&2
+  cat "${tmp}/unreadable" >&2
+  exit 1
+fi
+sed -n 's/^resolve([A-Za-z_][A-Za-z0-9_]*,"\([A-Za-z0-9_]*\)")$/\1/p' "${tmp}/calls" | sort -u >"${tmp}/handwritten"
+sort -u "${tmp}/thunks" "${tmp}/handwritten" >"${tmp}/carried"
 if [ ! -s "${tmp}/carried" ] || [ ! -s "${tmp}/exports" ]; then
   echo "symbol guard: empty thunk list or empty export list; nothing was checked" >&2
   exit 1
@@ -65,8 +107,8 @@ fi
 
 comm -23 "${tmp}/carried" "${tmp}/exports" >"${tmp}/missing"
 if [ -s "${tmp}/missing" ]; then
-  echo "thunks not exported by ${library}:" >&2
+  echo "carried symbols not exported by ${library}:" >&2
   cat "${tmp}/missing" >&2
   exit 1
 fi
-echo "all $(wc -l <"${tmp}/carried" | tr -d ' ') carried thunk symbols exported by ${library}"
+echo "all $(wc -l <"${tmp}/carried" | tr -d ' ') carried symbols ($(wc -l <"${tmp}/thunks" | tr -d ' ') thunks, $(wc -l <"${tmp}/handwritten" | tr -d ' ') hand-written) exported by ${library}"

@@ -1785,46 +1785,6 @@ pub unsafe fn MPI_Win_get_info(win: MPI_Win, info_used: *mut MPI_Info) -> c_int 
     crate::stub("MPI_Win_get_info")
 }
 
-pub fn RSMPI_2DOUBLE_PRECISION() -> MPI_Datatype {
-    crate::stub("RSMPI_2DOUBLE_PRECISION")
-}
-
-pub fn RSMPI_2DOUBLE_PRECISION_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_2DOUBLE_PRECISION_fn")
-}
-
-pub fn RSMPI_2INT() -> MPI_Datatype {
-    crate::stub("RSMPI_2INT")
-}
-
-pub fn RSMPI_2INTEGER() -> MPI_Datatype {
-    crate::stub("RSMPI_2INTEGER")
-}
-
-pub fn RSMPI_2INTEGER_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_2INTEGER_fn")
-}
-
-pub fn RSMPI_2INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_2INT_fn")
-}
-
-pub fn RSMPI_2REAL() -> MPI_Datatype {
-    crate::stub("RSMPI_2REAL")
-}
-
-pub fn RSMPI_2REAL_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_2REAL_fn")
-}
-
-pub fn RSMPI_AINT() -> MPI_Datatype {
-    crate::stub("RSMPI_AINT")
-}
-
-pub fn RSMPI_AINT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_AINT_fn")
-}
-
 pub fn RSMPI_ARGVS_NULL() -> *mut *mut *mut c_char {
     crate::stub("RSMPI_ARGVS_NULL")
 }
@@ -1841,22 +1801,6 @@ pub fn RSMPI_ARGV_NULL_fn() -> *mut *mut c_char {
     crate::stub("RSMPI_ARGV_NULL_fn")
 }
 
-pub fn RSMPI_BAND() -> MPI_Op {
-    crate::stub("RSMPI_BAND")
-}
-
-pub fn RSMPI_BAND_fn() -> MPI_Op {
-    crate::stub("RSMPI_BAND_fn")
-}
-
-pub fn RSMPI_BOR() -> MPI_Op {
-    crate::stub("RSMPI_BOR")
-}
-
-pub fn RSMPI_BOR_fn() -> MPI_Op {
-    crate::stub("RSMPI_BOR_fn")
-}
-
 pub fn RSMPI_BOTTOM() -> *mut c_void {
     crate::stub("RSMPI_BOTTOM")
 }
@@ -1871,30 +1815,6 @@ pub fn RSMPI_BSEND_OVERHEAD() -> c_int {
 
 pub fn RSMPI_BSEND_OVERHEAD_fn() -> c_int {
     crate::stub("RSMPI_BSEND_OVERHEAD_fn")
-}
-
-pub fn RSMPI_BXOR() -> MPI_Op {
-    crate::stub("RSMPI_BXOR")
-}
-
-pub fn RSMPI_BXOR_fn() -> MPI_Op {
-    crate::stub("RSMPI_BXOR_fn")
-}
-
-pub fn RSMPI_CHAR() -> MPI_Datatype {
-    crate::stub("RSMPI_CHAR")
-}
-
-pub fn RSMPI_CHARACTER() -> MPI_Datatype {
-    crate::stub("RSMPI_CHARACTER")
-}
-
-pub fn RSMPI_CHARACTER_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_CHARACTER_fn")
-}
-
-pub fn RSMPI_CHAR_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_CHAR_fn")
 }
 
 pub fn RSMPI_COMBINER_CONTIGUOUS() -> c_int {
@@ -2049,116 +1969,12 @@ pub fn RSMPI_COMM_NULL_DELETE_FN_fn() -> MPI_Comm_delete_attr_function {
     crate::stub("RSMPI_COMM_NULL_DELETE_FN_fn")
 }
 
-pub fn RSMPI_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX")
-}
-
-pub fn RSMPI_COMPLEX16() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX16")
-}
-
-pub fn RSMPI_COMPLEX16_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX16_fn")
-}
-
-pub fn RSMPI_COMPLEX32() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX32")
-}
-
-pub fn RSMPI_COMPLEX32_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX32_fn")
-}
-
-pub fn RSMPI_COMPLEX8() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX8")
-}
-
-pub fn RSMPI_COMPLEX8_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX8_fn")
-}
-
-pub fn RSMPI_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX_fn")
-}
-
 pub fn RSMPI_CONVERSION_FN_NULL() -> MPI_Datarep_conversion_function {
     crate::stub("RSMPI_CONVERSION_FN_NULL")
 }
 
 pub fn RSMPI_CONVERSION_FN_NULL_fn() -> MPI_Datarep_conversion_function {
     crate::stub("RSMPI_CONVERSION_FN_NULL_fn")
-}
-
-pub fn RSMPI_COUNT() -> MPI_Datatype {
-    crate::stub("RSMPI_COUNT")
-}
-
-pub fn RSMPI_COUNT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_COUNT_fn")
-}
-
-pub fn RSMPI_CXX_BOOL() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_BOOL")
-}
-
-pub fn RSMPI_CXX_BOOL_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_BOOL_fn")
-}
-
-pub fn RSMPI_CXX_DOUBLE_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_DOUBLE_COMPLEX")
-}
-
-pub fn RSMPI_CXX_DOUBLE_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_DOUBLE_COMPLEX_fn")
-}
-
-pub fn RSMPI_CXX_FLOAT_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_FLOAT_COMPLEX")
-}
-
-pub fn RSMPI_CXX_FLOAT_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_FLOAT_COMPLEX_fn")
-}
-
-pub fn RSMPI_CXX_LONG_DOUBLE_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_LONG_DOUBLE_COMPLEX")
-}
-
-pub fn RSMPI_CXX_LONG_DOUBLE_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_CXX_LONG_DOUBLE_COMPLEX_fn")
-}
-
-pub fn RSMPI_C_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_C_COMPLEX")
-}
-
-pub fn RSMPI_C_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_C_COMPLEX_fn")
-}
-
-pub fn RSMPI_C_DOUBLE_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_C_DOUBLE_COMPLEX")
-}
-
-pub fn RSMPI_C_DOUBLE_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_C_DOUBLE_COMPLEX_fn")
-}
-
-pub fn RSMPI_C_FLOAT_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_C_FLOAT_COMPLEX")
-}
-
-pub fn RSMPI_C_FLOAT_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_C_FLOAT_COMPLEX_fn")
-}
-
-pub fn RSMPI_C_LONG_DOUBLE_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_C_LONG_DOUBLE_COMPLEX")
-}
-
-pub fn RSMPI_C_LONG_DOUBLE_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_C_LONG_DOUBLE_COMPLEX_fn")
 }
 
 pub fn RSMPI_DISPLACEMENT_CURRENT() -> MPI_Offset {
@@ -2199,30 +2015,6 @@ pub fn RSMPI_DISTRIBUTE_NONE() -> c_int {
 
 pub fn RSMPI_DISTRIBUTE_NONE_fn() -> c_int {
     crate::stub("RSMPI_DISTRIBUTE_NONE_fn")
-}
-
-pub fn RSMPI_DOUBLE_COMPLEX() -> MPI_Datatype {
-    crate::stub("RSMPI_DOUBLE_COMPLEX")
-}
-
-pub fn RSMPI_DOUBLE_COMPLEX_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_DOUBLE_COMPLEX_fn")
-}
-
-pub fn RSMPI_DOUBLE_INT() -> MPI_Datatype {
-    crate::stub("RSMPI_DOUBLE_INT")
-}
-
-pub fn RSMPI_DOUBLE_INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_DOUBLE_INT_fn")
-}
-
-pub fn RSMPI_DOUBLE_PRECISION() -> MPI_Datatype {
-    crate::stub("RSMPI_DOUBLE_PRECISION")
-}
-
-pub fn RSMPI_DOUBLE_PRECISION_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_DOUBLE_PRECISION_fn")
 }
 
 pub fn RSMPI_DUP_FN() -> MPI_Copy_function {
@@ -2725,14 +2517,6 @@ pub fn RSMPI_FLOAT_COMPLEX_fn() -> MPI_Datatype {
     crate::stub("RSMPI_FLOAT_COMPLEX_fn")
 }
 
-pub fn RSMPI_FLOAT_INT() -> MPI_Datatype {
-    crate::stub("RSMPI_FLOAT_INT")
-}
-
-pub fn RSMPI_FLOAT_INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_FLOAT_INT_fn")
-}
-
 pub fn RSMPI_F_STATUSES_IGNORE() -> *mut MPI_Fint {
     crate::stub("RSMPI_F_STATUSES_IGNORE")
 }
@@ -2765,54 +2549,6 @@ pub fn RSMPI_INFO_ENV_fn() -> MPI_Info {
     crate::stub("RSMPI_INFO_ENV_fn")
 }
 
-pub fn RSMPI_INT() -> MPI_Datatype {
-    crate::stub("RSMPI_INT")
-}
-
-pub fn RSMPI_INTEGER() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER")
-}
-
-pub fn RSMPI_INTEGER1() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER1")
-}
-
-pub fn RSMPI_INTEGER1_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER1_fn")
-}
-
-pub fn RSMPI_INTEGER2() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER2")
-}
-
-pub fn RSMPI_INTEGER2_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER2_fn")
-}
-
-pub fn RSMPI_INTEGER4() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER4")
-}
-
-pub fn RSMPI_INTEGER4_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER4_fn")
-}
-
-pub fn RSMPI_INTEGER8() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER8")
-}
-
-pub fn RSMPI_INTEGER8_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER8_fn")
-}
-
-pub fn RSMPI_INTEGER_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_INTEGER_fn")
-}
-
-pub fn RSMPI_INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_INT_fn")
-}
-
 pub fn RSMPI_IN_PLACE() -> *mut c_void {
     crate::stub("RSMPI_IN_PLACE")
 }
@@ -2837,14 +2573,6 @@ pub fn RSMPI_KEYVAL_INVALID_fn() -> c_int {
     crate::stub("RSMPI_KEYVAL_INVALID_fn")
 }
 
-pub fn RSMPI_LAND() -> MPI_Op {
-    crate::stub("RSMPI_LAND")
-}
-
-pub fn RSMPI_LAND_fn() -> MPI_Op {
-    crate::stub("RSMPI_LAND_fn")
-}
-
 pub fn RSMPI_LASTUSEDCODE() -> c_int {
     crate::stub("RSMPI_LASTUSEDCODE")
 }
@@ -2867,94 +2595,6 @@ pub fn RSMPI_LOCK_SHARED() -> c_int {
 
 pub fn RSMPI_LOCK_SHARED_fn() -> c_int {
     crate::stub("RSMPI_LOCK_SHARED_fn")
-}
-
-pub fn RSMPI_LOGICAL() -> MPI_Datatype {
-    crate::stub("RSMPI_LOGICAL")
-}
-
-pub fn RSMPI_LOGICAL_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_LOGICAL_fn")
-}
-
-pub fn RSMPI_LONG() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG")
-}
-
-pub fn RSMPI_LONG_DOUBLE() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_DOUBLE")
-}
-
-pub fn RSMPI_LONG_DOUBLE_INT() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_DOUBLE_INT")
-}
-
-pub fn RSMPI_LONG_DOUBLE_INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_DOUBLE_INT_fn")
-}
-
-pub fn RSMPI_LONG_DOUBLE_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_DOUBLE_fn")
-}
-
-pub fn RSMPI_LONG_INT() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_INT")
-}
-
-pub fn RSMPI_LONG_INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_INT_fn")
-}
-
-pub fn RSMPI_LONG_LONG() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_LONG")
-}
-
-pub fn RSMPI_LONG_LONG_INT() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_LONG_INT")
-}
-
-pub fn RSMPI_LONG_LONG_INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_LONG_INT_fn")
-}
-
-pub fn RSMPI_LONG_LONG_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_LONG_fn")
-}
-
-pub fn RSMPI_LONG_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_LONG_fn")
-}
-
-pub fn RSMPI_LOR() -> MPI_Op {
-    crate::stub("RSMPI_LOR")
-}
-
-pub fn RSMPI_LOR_fn() -> MPI_Op {
-    crate::stub("RSMPI_LOR_fn")
-}
-
-pub fn RSMPI_LXOR() -> MPI_Op {
-    crate::stub("RSMPI_LXOR")
-}
-
-pub fn RSMPI_LXOR_fn() -> MPI_Op {
-    crate::stub("RSMPI_LXOR_fn")
-}
-
-pub fn RSMPI_MAXLOC() -> MPI_Op {
-    crate::stub("RSMPI_MAXLOC")
-}
-
-pub fn RSMPI_MAXLOC_fn() -> MPI_Op {
-    crate::stub("RSMPI_MAXLOC_fn")
-}
-
-pub fn RSMPI_MINLOC() -> MPI_Op {
-    crate::stub("RSMPI_MINLOC")
-}
-
-pub fn RSMPI_MINLOC_fn() -> MPI_Op {
-    crate::stub("RSMPI_MINLOC_fn")
 }
 
 pub fn RSMPI_MODE_APPEND() -> c_int {
@@ -3093,14 +2733,6 @@ pub fn RSMPI_NULL_DELETE_FN_fn() -> MPI_Delete_function {
     crate::stub("RSMPI_NULL_DELETE_FN_fn")
 }
 
-pub fn RSMPI_OFFSET() -> MPI_Datatype {
-    crate::stub("RSMPI_OFFSET")
-}
-
-pub fn RSMPI_OFFSET_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_OFFSET_fn")
-}
-
 pub fn RSMPI_OP_NULL() -> MPI_Op {
     crate::stub("RSMPI_OP_NULL")
 }
@@ -3123,54 +2755,6 @@ pub fn RSMPI_ORDER_FORTRAN() -> c_int {
 
 pub fn RSMPI_ORDER_FORTRAN_fn() -> c_int {
     crate::stub("RSMPI_ORDER_FORTRAN_fn")
-}
-
-pub fn RSMPI_PACKED() -> MPI_Datatype {
-    crate::stub("RSMPI_PACKED")
-}
-
-pub fn RSMPI_PACKED_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_PACKED_fn")
-}
-
-pub fn RSMPI_PROD() -> MPI_Op {
-    crate::stub("RSMPI_PROD")
-}
-
-pub fn RSMPI_PROD_fn() -> MPI_Op {
-    crate::stub("RSMPI_PROD_fn")
-}
-
-pub fn RSMPI_REAL() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL")
-}
-
-pub fn RSMPI_REAL16() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL16")
-}
-
-pub fn RSMPI_REAL16_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL16_fn")
-}
-
-pub fn RSMPI_REAL4() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL4")
-}
-
-pub fn RSMPI_REAL4_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL4_fn")
-}
-
-pub fn RSMPI_REAL8() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL8")
-}
-
-pub fn RSMPI_REAL8_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL8_fn")
-}
-
-pub fn RSMPI_REAL_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL_fn")
 }
 
 pub fn RSMPI_REPLACE() -> MPI_Op {
@@ -3211,30 +2795,6 @@ pub fn RSMPI_SEEK_SET() -> c_int {
 
 pub fn RSMPI_SEEK_SET_fn() -> c_int {
     crate::stub("RSMPI_SEEK_SET_fn")
-}
-
-pub fn RSMPI_SHORT() -> MPI_Datatype {
-    crate::stub("RSMPI_SHORT")
-}
-
-pub fn RSMPI_SHORT_INT() -> MPI_Datatype {
-    crate::stub("RSMPI_SHORT_INT")
-}
-
-pub fn RSMPI_SHORT_INT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_SHORT_INT_fn")
-}
-
-pub fn RSMPI_SHORT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_SHORT_fn")
-}
-
-pub fn RSMPI_SIGNED_CHAR() -> MPI_Datatype {
-    crate::stub("RSMPI_SIGNED_CHAR")
-}
-
-pub fn RSMPI_SIGNED_CHAR_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_SIGNED_CHAR_fn")
 }
 
 pub fn RSMPI_STATUSES_IGNORE() -> *mut MPI_Status {
@@ -3293,60 +2853,12 @@ pub fn RSMPI_TYPE_NULL_DELETE_FN_fn() -> MPI_Type_delete_attr_function {
     crate::stub("RSMPI_TYPE_NULL_DELETE_FN_fn")
 }
 
-pub fn RSMPI_UNSIGNED() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED")
-}
-
-pub fn RSMPI_UNSIGNED_CHAR() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_CHAR")
-}
-
-pub fn RSMPI_UNSIGNED_CHAR_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_CHAR_fn")
-}
-
-pub fn RSMPI_UNSIGNED_LONG() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_LONG")
-}
-
-pub fn RSMPI_UNSIGNED_LONG_LONG() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_LONG_LONG")
-}
-
-pub fn RSMPI_UNSIGNED_LONG_LONG_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_LONG_LONG_fn")
-}
-
-pub fn RSMPI_UNSIGNED_LONG_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_LONG_fn")
-}
-
-pub fn RSMPI_UNSIGNED_SHORT() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_SHORT")
-}
-
-pub fn RSMPI_UNSIGNED_SHORT_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_SHORT_fn")
-}
-
-pub fn RSMPI_UNSIGNED_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_UNSIGNED_fn")
-}
-
 pub fn RSMPI_UNWEIGHTED() -> *mut c_int {
     crate::stub("RSMPI_UNWEIGHTED")
 }
 
 pub fn RSMPI_UNWEIGHTED_fn() -> *mut c_int {
     crate::stub("RSMPI_UNWEIGHTED_fn")
-}
-
-pub fn RSMPI_WCHAR() -> MPI_Datatype {
-    crate::stub("RSMPI_WCHAR")
-}
-
-pub fn RSMPI_WCHAR_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_WCHAR_fn")
 }
 
 pub fn RSMPI_WEIGHTS_EMPTY() -> *mut c_int {
