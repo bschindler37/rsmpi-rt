@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Test harness only, no library change: `ci/check-native-symbols.sh` now also checks the
+hand-written functions, i.e. every literal `resolve(lib, "MPI_...")` in `mpi-native-sys/src`
+(read with whitespace collapsed, so a call that rustfmt breaks over lines is still seen; any
+other `resolve` argument fails the guard). The count goes from 149 to 158 names.
+
 Test harness only, no library change: a skipped `MPI_Abort` section of `ci/run-native-scenarios.sh`
 now ends only itself (a later section would still run); the native `errors_return` scenario reports
 when the MPI build accepts the invalid tag (no parameter checking) instead of failing, and does not
