@@ -143,6 +143,173 @@ constant!(RSMPI_MIN, RSMPI_MIN_fn, MPI_Op, op_min);
 constant!(RSMPI_MAX, RSMPI_MAX_fn, MPI_Op, op_max);
 constant!(RSMPI_SUM, RSMPI_SUM_fn, MPI_Op, op_sum);
 
+// C datatypes.
+constant!(RSMPI_CHAR, RSMPI_CHAR_fn, MPI_Datatype, char);
+constant!(
+    RSMPI_SIGNED_CHAR,
+    RSMPI_SIGNED_CHAR_fn,
+    MPI_Datatype,
+    signed_char
+);
+constant!(
+    RSMPI_UNSIGNED_CHAR,
+    RSMPI_UNSIGNED_CHAR_fn,
+    MPI_Datatype,
+    unsigned_char
+);
+constant!(RSMPI_SHORT, RSMPI_SHORT_fn, MPI_Datatype, short);
+constant!(
+    RSMPI_UNSIGNED_SHORT,
+    RSMPI_UNSIGNED_SHORT_fn,
+    MPI_Datatype,
+    unsigned_short
+);
+constant!(RSMPI_INT, RSMPI_INT_fn, MPI_Datatype, int);
+constant!(RSMPI_UNSIGNED, RSMPI_UNSIGNED_fn, MPI_Datatype, unsigned);
+constant!(RSMPI_LONG, RSMPI_LONG_fn, MPI_Datatype, long);
+constant!(
+    RSMPI_UNSIGNED_LONG,
+    RSMPI_UNSIGNED_LONG_fn,
+    MPI_Datatype,
+    unsigned_long
+);
+constant!(
+    RSMPI_LONG_LONG,
+    RSMPI_LONG_LONG_fn,
+    MPI_Datatype,
+    long_long_int
+);
+constant!(
+    RSMPI_LONG_LONG_INT,
+    RSMPI_LONG_LONG_INT_fn,
+    MPI_Datatype,
+    long_long_int
+);
+constant!(
+    RSMPI_UNSIGNED_LONG_LONG,
+    RSMPI_UNSIGNED_LONG_LONG_fn,
+    MPI_Datatype,
+    unsigned_long_long
+);
+constant!(
+    RSMPI_LONG_DOUBLE,
+    RSMPI_LONG_DOUBLE_fn,
+    MPI_Datatype,
+    long_double
+);
+constant!(RSMPI_WCHAR, RSMPI_WCHAR_fn, MPI_Datatype, wchar);
+constant!(RSMPI_PACKED, RSMPI_PACKED_fn, MPI_Datatype, packed);
+constant!(RSMPI_AINT, RSMPI_AINT_fn, MPI_Datatype, aint);
+constant!(RSMPI_COUNT, RSMPI_COUNT_fn, MPI_Datatype, count);
+constant!(RSMPI_OFFSET, RSMPI_OFFSET_fn, MPI_Datatype, offset);
+constant!(
+    RSMPI_C_COMPLEX,
+    RSMPI_C_COMPLEX_fn,
+    MPI_Datatype,
+    c_float_complex
+);
+constant!(
+    RSMPI_C_FLOAT_COMPLEX,
+    RSMPI_C_FLOAT_COMPLEX_fn,
+    MPI_Datatype,
+    c_float_complex
+);
+constant!(
+    RSMPI_C_DOUBLE_COMPLEX,
+    RSMPI_C_DOUBLE_COMPLEX_fn,
+    MPI_Datatype,
+    c_double_complex
+);
+constant!(
+    RSMPI_C_LONG_DOUBLE_COMPLEX,
+    RSMPI_C_LONG_DOUBLE_COMPLEX_fn,
+    MPI_Datatype,
+    c_long_double_complex
+);
+constant!(RSMPI_CXX_BOOL, RSMPI_CXX_BOOL_fn, MPI_Datatype, cxx_bool);
+constant!(
+    RSMPI_CXX_FLOAT_COMPLEX,
+    RSMPI_CXX_FLOAT_COMPLEX_fn,
+    MPI_Datatype,
+    cxx_float_complex
+);
+constant!(
+    RSMPI_CXX_DOUBLE_COMPLEX,
+    RSMPI_CXX_DOUBLE_COMPLEX_fn,
+    MPI_Datatype,
+    cxx_double_complex
+);
+constant!(
+    RSMPI_CXX_LONG_DOUBLE_COMPLEX,
+    RSMPI_CXX_LONG_DOUBLE_COMPLEX_fn,
+    MPI_Datatype,
+    cxx_long_double_complex
+);
+
+// MAXLOC/MINLOC pair datatypes.
+constant!(RSMPI_FLOAT_INT, RSMPI_FLOAT_INT_fn, MPI_Datatype, float_int);
+constant!(
+    RSMPI_DOUBLE_INT,
+    RSMPI_DOUBLE_INT_fn,
+    MPI_Datatype,
+    double_int
+);
+constant!(RSMPI_LONG_INT, RSMPI_LONG_INT_fn, MPI_Datatype, long_int);
+constant!(RSMPI_2INT, RSMPI_2INT_fn, MPI_Datatype, two_int);
+constant!(RSMPI_SHORT_INT, RSMPI_SHORT_INT_fn, MPI_Datatype, short_int);
+constant!(
+    RSMPI_LONG_DOUBLE_INT,
+    RSMPI_LONG_DOUBLE_INT_fn,
+    MPI_Datatype,
+    long_double_int
+);
+
+// Fortran datatypes.
+constant!(RSMPI_INTEGER, RSMPI_INTEGER_fn, MPI_Datatype, integer);
+constant!(RSMPI_INTEGER1, RSMPI_INTEGER1_fn, MPI_Datatype, integer1);
+constant!(RSMPI_INTEGER2, RSMPI_INTEGER2_fn, MPI_Datatype, integer2);
+constant!(RSMPI_INTEGER4, RSMPI_INTEGER4_fn, MPI_Datatype, integer4);
+constant!(RSMPI_INTEGER8, RSMPI_INTEGER8_fn, MPI_Datatype, integer8);
+constant!(RSMPI_REAL, RSMPI_REAL_fn, MPI_Datatype, real);
+constant!(RSMPI_REAL4, RSMPI_REAL4_fn, MPI_Datatype, real4);
+constant!(RSMPI_REAL8, RSMPI_REAL8_fn, MPI_Datatype, real8);
+constant!(
+    RSMPI_DOUBLE_PRECISION,
+    RSMPI_DOUBLE_PRECISION_fn,
+    MPI_Datatype,
+    double_precision
+);
+constant!(RSMPI_COMPLEX, RSMPI_COMPLEX_fn, MPI_Datatype, complex);
+constant!(RSMPI_COMPLEX8, RSMPI_COMPLEX8_fn, MPI_Datatype, complex8);
+constant!(RSMPI_COMPLEX16, RSMPI_COMPLEX16_fn, MPI_Datatype, complex16);
+constant!(
+    RSMPI_DOUBLE_COMPLEX,
+    RSMPI_DOUBLE_COMPLEX_fn,
+    MPI_Datatype,
+    double_complex
+);
+constant!(RSMPI_LOGICAL, RSMPI_LOGICAL_fn, MPI_Datatype, logical);
+constant!(RSMPI_CHARACTER, RSMPI_CHARACTER_fn, MPI_Datatype, character);
+constant!(RSMPI_2INTEGER, RSMPI_2INTEGER_fn, MPI_Datatype, two_integer);
+constant!(RSMPI_2REAL, RSMPI_2REAL_fn, MPI_Datatype, two_real);
+constant!(
+    RSMPI_2DOUBLE_PRECISION,
+    RSMPI_2DOUBLE_PRECISION_fn,
+    MPI_Datatype,
+    two_double_precision
+);
+
+// Predefined reduction ops.
+constant!(RSMPI_PROD, RSMPI_PROD_fn, MPI_Op, op_prod);
+constant!(RSMPI_LAND, RSMPI_LAND_fn, MPI_Op, op_land);
+constant!(RSMPI_BAND, RSMPI_BAND_fn, MPI_Op, op_band);
+constant!(RSMPI_LOR, RSMPI_LOR_fn, MPI_Op, op_lor);
+constant!(RSMPI_BOR, RSMPI_BOR_fn, MPI_Op, op_bor);
+constant!(RSMPI_LXOR, RSMPI_LXOR_fn, MPI_Op, op_lxor);
+constant!(RSMPI_BXOR, RSMPI_BXOR_fn, MPI_Op, op_bxor);
+constant!(RSMPI_MINLOC, RSMPI_MINLOC_fn, MPI_Op, op_minloc);
+constant!(RSMPI_MAXLOC, RSMPI_MAXLOC_fn, MPI_Op, op_maxloc);
+
 /// `MPI_SUCCESS` is 0 in every family; this needs no library.
 pub fn RSMPI_SUCCESS() -> c_int {
     crate::consts::SUCCESS
