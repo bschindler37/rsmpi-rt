@@ -34,6 +34,15 @@ without an MPI library now prints one dedicated skip marker line, and
 `ci/check-native-symbols.sh` accepts a skip only for that exact line, with no library record and
 no `RSMPI_NATIVE_EXPECT_FAMILY`.
 
+The safe layer no longer reads MPI output arguments that MPI did not write. With
+`MPI_ERRORS_RETURN` (the default of mpi4py and MPI.jl) a failing call may leave its output
+untouched, and the helpers behind ~95 call sites used to `assume_init` it anyway (undefined
+behaviour; the same bug as the `get_name` fix, inherited from upstream rsmpi, both backends). The
+outputs now start zero-filled. `receive`, `matched_receive`, `send_receive` (generic message
+types, which cannot be zero-filled), `matched_receive_vec` and `Group::translate_rank` check the
+return code and panic with the MPI function name and error code instead. No public signature
+changes; error reporting for every other call is unchanged (still silent) and left for a follow-up.
+
 ## 0.9.0
 
 **Breaking.** The MPItrampoline/MPIwrapper backend is removed: the `mpi-rt-sys-backend` feature

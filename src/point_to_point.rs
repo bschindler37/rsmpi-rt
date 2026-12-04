@@ -15,6 +15,7 @@ use std::{
     alloc::{self, Layout},
     fmt,
     mem::{transmute, MaybeUninit},
+    os::raw::c_int,
     ptr,
 };
 
@@ -22,6 +23,7 @@ use conv::ConvUtil;
 
 use super::{Count, Tag};
 use crate::{
+    assert_mpi_success,
     datatype::traits::*,
     ffi,
     ffi::{MPI_Message, MPI_Status},
@@ -151,9 +153,10 @@ pub unsafe trait Source: AsCommunicator {
         Msg: Equivalence,
     {
         unsafe {
-            let (_, msg, status) = with_uninitialized2(|msg, status| {
+            let mut msg = MaybeUninit::<Msg>::uninit();
+            let (rc, status) = with_uninitialized(|status| {
                 ffi::MPI_Recv(
-                    msg as _,
+                    msg.as_mut_ptr() as _,
                     1,
                     Msg::equivalent_datatype().as_raw(),
                     self.source_rank(),
@@ -162,11 +165,13 @@ pub unsafe trait Source: AsCommunicator {
                     status,
                 )
             });
+            // `Msg` cannot be zero-filled, so it is read only after MPI reports success.
+            assert_mpi_success(rc, "MPI_Recv");
             let status = Status(status);
             if status.count(Msg::equivalent_datatype()) == 0 {
                 panic!("Received an empty message.");
             }
-            (msg, status)
+            (msg.assume_init(), status)
         }
     }
 
@@ -385,7 +390,7 @@ pub unsafe trait Source: AsCommunicator {
     /// 3.8.1
     fn immediate_probe_with_tag(&self, tag: Tag) -> Option<Status> {
         unsafe {
-            let mut status = MaybeUninit::uninit();
+            let mut status = MaybeUninit::zeroed();
 
             let (_, flag) = with_uninitialized(|flag| {
                 ffi::MPI_Iprobe(
@@ -430,8 +435,8 @@ pub unsafe trait Source: AsCommunicator {
     /// 3.8.2
     fn immediate_matched_probe_with_tag(&self, tag: Tag) -> Option<(Message, Status)> {
         unsafe {
-            let mut message = MaybeUninit::uninit();
-            let mut status = MaybeUninit::uninit();
+            let mut message = MaybeUninit::zeroed();
+            let mut status = MaybeUninit::zeroed();
 
             let (_, flag) = with_uninitialized(|flag| {
                 ffi::MPI_Improbe(
@@ -1034,20 +1039,23 @@ impl Message {
         Msg: Equivalence,
     {
         unsafe {
-            let (_, res, status) = with_uninitialized2(|res, status| {
+            let mut res = MaybeUninit::<Msg>::uninit();
+            let (rc, status) = with_uninitialized(|status| {
                 ffi::MPI_Mrecv(
-                    res as _,
+                    res.as_mut_ptr() as _,
                     1,
                     Msg::equivalent_datatype().as_raw(),
                     self.as_raw_mut(),
                     status,
                 )
             });
+            // `Msg` cannot be zero-filled, so it is read only after MPI reports success.
+            assert_mpi_success(rc, "MPI_Mrecv");
             let status = Status(status);
             if status.count(Msg::equivalent_datatype()) == 0 {
                 panic!("Received an empty message.");
             }
-            (res, status)
+            (res.assume_init(), status)
         }
     }
 
@@ -1058,13 +1066,21 @@ impl Message {
     /// # Standard section(s)
     ///
     /// 3.8.3
-    pub fn matched_receive_into<Buf: ?Sized>(mut self, buf: &mut Buf) -> Status
+    pub fn matched_receive_into<Buf: ?Sized>(self, buf: &mut Buf) -> Status
     where
         Buf: BufferMut,
     {
-        let status;
+        self.matched_receive_into_with_code(buf).1
+    }
+
+    /// `matched_receive_into` that also returns the return code of `MPI_Mrecv`.
+    fn matched_receive_into_with_code<Buf: ?Sized>(mut self, buf: &mut Buf) -> (c_int, Status)
+    where
+        Buf: BufferMut,
+    {
+        let (rc, status);
         unsafe {
-            status = with_uninitialized(|status| {
+            (rc, status) = with_uninitialized(|status| {
                 ffi::MPI_Mrecv(
                     buf.pointer_mut(),
                     buf.count(),
@@ -1072,11 +1088,10 @@ impl Message {
                     self.as_raw_mut(),
                     status,
                 )
-            })
-            .1;
+            });
             assert_eq!(self.as_raw(), ffi::RSMPI_MESSAGE_NULL_fn());
         };
-        Status(status)
+        (rc, Status(status))
     }
 
     /// Asynchronously receive a previously probed message into a `Buffer`.
@@ -1173,7 +1188,9 @@ impl MatchedReceiveVec for (Message, Status) {
             .map(|_| UninitMsg::<Msg>(MaybeUninit::uninit()))
             .collect::<Vec<_>>();
 
-        let status = message.matched_receive_into(&mut res[..]);
+        let (rc, status) = message.matched_receive_into_with_code(&mut res[..]);
+        // The elements are read only after MPI reports success.
+        assert_mpi_success(rc, "MPI_Mrecv");
 
         let res = unsafe { transmute(res) };
 
@@ -1207,14 +1224,15 @@ where
         CommunicatorRelation::Identical
     );
     unsafe {
-        let (_, res, status) = with_uninitialized2(|res, status| {
+        let mut res = MaybeUninit::<R>::uninit();
+        let (rc, status) = with_uninitialized(|status| {
             ffi::MPI_Sendrecv(
                 msg.pointer(),
                 msg.count(),
                 msg.as_datatype().as_raw(),
                 destination.destination_rank(),
                 sendtag,
-                res as _,
+                res.as_mut_ptr() as _,
                 1,
                 R::equivalent_datatype().as_raw(),
                 source.source_rank(),
@@ -1223,8 +1241,10 @@ where
                 status,
             )
         });
+        // `R` cannot be zero-filled, so it is read only after MPI reports success.
+        assert_mpi_success(rc, "MPI_Sendrecv");
         let status = Status(status);
-        (res, status)
+        (res.assume_init(), status)
     }
 }
 
