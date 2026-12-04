@@ -578,30 +578,31 @@ const WCHAR_SIZE: usize = if cfg!(windows) { 2 } else { 4 };
 struct Predefined {
     accessor: &'static str,
     datatype: fn() -> ffi::MPI_Datatype,
-    /// The standard name. Two entries only where a name is an alias in the C header
-    /// (`MPI_LONG_LONG`, `MPI_C_COMPLEX`, `MPI_CXX_COMPLEX`): the library reports either.
-    names: &'static [&'static str],
+    /// The name `MPI_Type_get_name` returns. Both CI libraries name `LONG_LONG` as
+    /// `MPI_LONG_LONG_INT` and `C_FLOAT_COMPLEX` as `MPI_C_COMPLEX`, as the aliases of the
+    /// C header share one handle.
+    name: &'static str,
     size: usize,
     /// Shares its handle with the previous entry.
     alias: bool,
 }
 
 macro_rules! predefined {
-    ($accessor:ident, [$($name:literal),+], $size:expr) => {
+    ($accessor:ident, $name:literal, $size:expr) => {
         Predefined {
             accessor: stringify!($accessor),
             datatype: ffi::$accessor,
-            names: &[$($name),+],
+            name: $name,
             size: $size,
             alias: false,
         }
     };
     // A second spelling of the previous entry's handle.
-    (alias $accessor:ident, [$($name:literal),+], $size:expr) => {
+    (alias $accessor:ident, $name:literal, $size:expr) => {
         Predefined {
             accessor: stringify!($accessor),
             datatype: ffi::$accessor,
-            names: &[$($name),+],
+            name: $name,
             size: $size,
             alias: true,
         }
@@ -612,84 +613,80 @@ macro_rules! predefined {
 /// (`INTEGER4` is 4 bytes; `REAL16` and `COMPLEX32` are 16 and 32 bytes on both CI libraries); the scenario assumes an MPI library built with Fortran support.
 fn predefined_table() -> Vec<Predefined> {
     vec![
-        predefined!(RSMPI_CHAR, ["MPI_CHAR"], 1),
-        predefined!(RSMPI_SIGNED_CHAR, ["MPI_SIGNED_CHAR"], 1),
-        predefined!(RSMPI_UNSIGNED_CHAR, ["MPI_UNSIGNED_CHAR"], 1),
-        predefined!(RSMPI_SHORT, ["MPI_SHORT"], size_of::<c_short>()),
+        predefined!(RSMPI_CHAR, "MPI_CHAR", 1),
+        predefined!(RSMPI_SIGNED_CHAR, "MPI_SIGNED_CHAR", 1),
+        predefined!(RSMPI_UNSIGNED_CHAR, "MPI_UNSIGNED_CHAR", 1),
+        predefined!(RSMPI_SHORT, "MPI_SHORT", size_of::<c_short>()),
         predefined!(
             RSMPI_UNSIGNED_SHORT,
-            ["MPI_UNSIGNED_SHORT"],
+            "MPI_UNSIGNED_SHORT",
             size_of::<c_short>()
         ),
-        predefined!(RSMPI_INT, ["MPI_INT"], size_of::<c_int>()),
-        predefined!(RSMPI_UNSIGNED, ["MPI_UNSIGNED"], size_of::<c_uint>()),
-        predefined!(RSMPI_LONG, ["MPI_LONG"], size_of::<c_long>()),
+        predefined!(RSMPI_INT, "MPI_INT", size_of::<c_int>()),
+        predefined!(RSMPI_UNSIGNED, "MPI_UNSIGNED", size_of::<c_uint>()),
+        predefined!(RSMPI_LONG, "MPI_LONG", size_of::<c_long>()),
         predefined!(
             RSMPI_UNSIGNED_LONG,
-            ["MPI_UNSIGNED_LONG"],
+            "MPI_UNSIGNED_LONG",
             size_of::<c_long>()
         ),
-        predefined!(RSMPI_LONG_LONG, ["MPI_LONG_LONG_INT", "MPI_LONG_LONG"], 8),
-        predefined!(alias RSMPI_LONG_LONG_INT, ["MPI_LONG_LONG_INT"], 8),
-        predefined!(RSMPI_UNSIGNED_LONG_LONG, ["MPI_UNSIGNED_LONG_LONG"], 8),
-        predefined!(RSMPI_LONG_DOUBLE, ["MPI_LONG_DOUBLE"], LONG_DOUBLE_SIZE),
-        predefined!(RSMPI_WCHAR, ["MPI_WCHAR"], WCHAR_SIZE),
-        predefined!(RSMPI_PACKED, ["MPI_PACKED"], 1),
-        predefined!(RSMPI_AINT, ["MPI_AINT"], size_of::<ffi::MPI_Aint>()),
-        predefined!(RSMPI_COUNT, ["MPI_COUNT"], size_of::<ffi::MPI_Count>()),
-        predefined!(RSMPI_OFFSET, ["MPI_OFFSET"], size_of::<ffi::MPI_Offset>()),
-        predefined!(RSMPI_C_COMPLEX, ["MPI_C_FLOAT_COMPLEX", "MPI_C_COMPLEX"], 8),
-        predefined!(alias RSMPI_C_FLOAT_COMPLEX, ["MPI_C_FLOAT_COMPLEX", "MPI_C_COMPLEX"], 8),
-        predefined!(RSMPI_C_DOUBLE_COMPLEX, ["MPI_C_DOUBLE_COMPLEX"], 16),
+        predefined!(RSMPI_LONG_LONG, "MPI_LONG_LONG_INT", 8),
+        predefined!(alias RSMPI_LONG_LONG_INT, "MPI_LONG_LONG_INT", 8),
+        predefined!(RSMPI_UNSIGNED_LONG_LONG, "MPI_UNSIGNED_LONG_LONG", 8),
+        predefined!(RSMPI_LONG_DOUBLE, "MPI_LONG_DOUBLE", LONG_DOUBLE_SIZE),
+        predefined!(RSMPI_WCHAR, "MPI_WCHAR", WCHAR_SIZE),
+        predefined!(RSMPI_PACKED, "MPI_PACKED", 1),
+        predefined!(RSMPI_AINT, "MPI_AINT", size_of::<ffi::MPI_Aint>()),
+        predefined!(RSMPI_COUNT, "MPI_COUNT", size_of::<ffi::MPI_Count>()),
+        predefined!(RSMPI_OFFSET, "MPI_OFFSET", size_of::<ffi::MPI_Offset>()),
+        predefined!(RSMPI_C_COMPLEX, "MPI_C_COMPLEX", 8),
+        predefined!(alias RSMPI_C_FLOAT_COMPLEX, "MPI_C_COMPLEX", 8),
+        predefined!(RSMPI_C_DOUBLE_COMPLEX, "MPI_C_DOUBLE_COMPLEX", 16),
         predefined!(
             RSMPI_C_LONG_DOUBLE_COMPLEX,
-            ["MPI_C_LONG_DOUBLE_COMPLEX"],
+            "MPI_C_LONG_DOUBLE_COMPLEX",
             2 * LONG_DOUBLE_SIZE
         ),
-        predefined!(RSMPI_CXX_BOOL, ["MPI_CXX_BOOL"], 1),
-        predefined!(
-            RSMPI_CXX_FLOAT_COMPLEX,
-            ["MPI_CXX_FLOAT_COMPLEX", "MPI_CXX_COMPLEX"],
-            8
-        ),
-        predefined!(RSMPI_CXX_DOUBLE_COMPLEX, ["MPI_CXX_DOUBLE_COMPLEX"], 16),
+        predefined!(RSMPI_CXX_BOOL, "MPI_CXX_BOOL", 1),
+        predefined!(RSMPI_CXX_FLOAT_COMPLEX, "MPI_CXX_FLOAT_COMPLEX", 8),
+        predefined!(RSMPI_CXX_DOUBLE_COMPLEX, "MPI_CXX_DOUBLE_COMPLEX", 16),
         predefined!(
             RSMPI_CXX_LONG_DOUBLE_COMPLEX,
-            ["MPI_CXX_LONG_DOUBLE_COMPLEX"],
+            "MPI_CXX_LONG_DOUBLE_COMPLEX",
             2 * LONG_DOUBLE_SIZE
         ),
         // The pair types: `MPI_Type_size` counts the two members, without padding.
-        predefined!(RSMPI_FLOAT_INT, ["MPI_FLOAT_INT"], 4 + 4),
-        predefined!(RSMPI_DOUBLE_INT, ["MPI_DOUBLE_INT"], 8 + 4),
-        predefined!(RSMPI_LONG_INT, ["MPI_LONG_INT"], size_of::<c_long>() + 4),
-        predefined!(RSMPI_SHORT_INT, ["MPI_SHORT_INT"], size_of::<c_short>() + 4),
-        predefined!(RSMPI_2INT, ["MPI_2INT"], 4 + 4),
+        predefined!(RSMPI_FLOAT_INT, "MPI_FLOAT_INT", 4 + 4),
+        predefined!(RSMPI_DOUBLE_INT, "MPI_DOUBLE_INT", 8 + 4),
+        predefined!(RSMPI_LONG_INT, "MPI_LONG_INT", size_of::<c_long>() + 4),
+        predefined!(RSMPI_SHORT_INT, "MPI_SHORT_INT", size_of::<c_short>() + 4),
+        predefined!(RSMPI_2INT, "MPI_2INT", 4 + 4),
         predefined!(
             RSMPI_LONG_DOUBLE_INT,
-            ["MPI_LONG_DOUBLE_INT"],
+            "MPI_LONG_DOUBLE_INT",
             LONG_DOUBLE_SIZE + 4
         ),
         // Fortran.
-        predefined!(RSMPI_INTEGER, ["MPI_INTEGER"], 4),
-        predefined!(RSMPI_INTEGER1, ["MPI_INTEGER1"], 1),
-        predefined!(RSMPI_INTEGER2, ["MPI_INTEGER2"], 2),
-        predefined!(RSMPI_INTEGER4, ["MPI_INTEGER4"], 4),
-        predefined!(RSMPI_INTEGER8, ["MPI_INTEGER8"], 8),
-        predefined!(RSMPI_REAL, ["MPI_REAL"], 4),
-        predefined!(RSMPI_REAL4, ["MPI_REAL4"], 4),
-        predefined!(RSMPI_REAL8, ["MPI_REAL8"], 8),
-        predefined!(RSMPI_DOUBLE_PRECISION, ["MPI_DOUBLE_PRECISION"], 8),
-        predefined!(RSMPI_COMPLEX, ["MPI_COMPLEX"], 8),
-        predefined!(RSMPI_COMPLEX8, ["MPI_COMPLEX8"], 8),
-        predefined!(RSMPI_REAL16, ["MPI_REAL16"], 16),
-        predefined!(RSMPI_COMPLEX16, ["MPI_COMPLEX16"], 16),
-        predefined!(RSMPI_COMPLEX32, ["MPI_COMPLEX32"], 32),
-        predefined!(RSMPI_DOUBLE_COMPLEX, ["MPI_DOUBLE_COMPLEX"], 16),
-        predefined!(RSMPI_LOGICAL, ["MPI_LOGICAL"], 4),
-        predefined!(RSMPI_CHARACTER, ["MPI_CHARACTER"], 1),
-        predefined!(RSMPI_2INTEGER, ["MPI_2INTEGER"], 8),
-        predefined!(RSMPI_2REAL, ["MPI_2REAL"], 8),
-        predefined!(RSMPI_2DOUBLE_PRECISION, ["MPI_2DOUBLE_PRECISION"], 16),
+        predefined!(RSMPI_INTEGER, "MPI_INTEGER", 4),
+        predefined!(RSMPI_INTEGER1, "MPI_INTEGER1", 1),
+        predefined!(RSMPI_INTEGER2, "MPI_INTEGER2", 2),
+        predefined!(RSMPI_INTEGER4, "MPI_INTEGER4", 4),
+        predefined!(RSMPI_INTEGER8, "MPI_INTEGER8", 8),
+        predefined!(RSMPI_REAL, "MPI_REAL", 4),
+        predefined!(RSMPI_REAL4, "MPI_REAL4", 4),
+        predefined!(RSMPI_REAL8, "MPI_REAL8", 8),
+        predefined!(RSMPI_DOUBLE_PRECISION, "MPI_DOUBLE_PRECISION", 8),
+        predefined!(RSMPI_COMPLEX, "MPI_COMPLEX", 8),
+        predefined!(RSMPI_COMPLEX8, "MPI_COMPLEX8", 8),
+        predefined!(RSMPI_REAL16, "MPI_REAL16", 16),
+        predefined!(RSMPI_COMPLEX16, "MPI_COMPLEX16", 16),
+        predefined!(RSMPI_COMPLEX32, "MPI_COMPLEX32", 32),
+        predefined!(RSMPI_DOUBLE_COMPLEX, "MPI_DOUBLE_COMPLEX", 16),
+        predefined!(RSMPI_LOGICAL, "MPI_LOGICAL", 4),
+        predefined!(RSMPI_CHARACTER, "MPI_CHARACTER", 1),
+        predefined!(RSMPI_2INTEGER, "MPI_2INTEGER", 8),
+        predefined!(RSMPI_2REAL, "MPI_2REAL", 8),
+        predefined!(RSMPI_2DOUBLE_PRECISION, "MPI_2DOUBLE_PRECISION", 16),
     ]
 }
 
@@ -714,11 +711,7 @@ fn predefined_datatypes(_comm: &SimpleCommunicator) {
         let name = unsafe { CStr::from_ptr(buffer.as_ptr()) }
             .to_str()
             .unwrap_or("<not UTF-8>");
-        assert!(
-            entry.names.contains(&name),
-            "{accessor}: name {name:?}, expected one of {:?}",
-            entry.names
-        );
+        assert_eq!(name, entry.name, "{accessor}: MPI_Type_get_name");
         assert_eq!(length as usize, name.len(), "{accessor}: name length");
 
         let mut size: c_int = -1;
