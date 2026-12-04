@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Test harness only, no library change: a skipped `MPI_Abort` section of `ci/run-native-scenarios.sh`
+now ends only itself (a later section would still run); the native `errors_return` scenario reports
+when the MPI build accepts the invalid tag (no parameter checking) instead of failing, and does not
+make the safe call then; `examples/errors_return.rs` requires the failing-call branch on MPICH; the
+skip markers are read from the Rust sources by the scripts instead of being copied.
+
 The `mpi-native-sys-backend` carries these collectives for real, on all three families:
 `MPI_Allreduce` (with the `MPI_MIN`, `MPI_MAX` and `MPI_SUM` op handles; the other ops stay
 stubs), `MPI_Bcast`, `MPI_Allgather`, `MPI_Alltoallv` and `MPI_Iprobe`. `MPI_Probe` and the

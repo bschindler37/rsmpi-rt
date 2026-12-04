@@ -47,6 +47,17 @@ fn main() {
                 &mut translated,
             )
         };
+        // MPICH is known to fail this call (MPI_ERR_RANK), so a passing run must show that branch
+        // and not the accepting one. Other libraries may take either branch, and none is
+        // required to until CI shows which one it takes.
+        if library.contains("MPICH Version") {
+            assert_ne!(
+                rc,
+                ffi::RSMPI_SUCCESS_fn(),
+                "MPICH must fail the negative rank; the library reported: {library}"
+            );
+            println!("translate_rank: MPICH identified, the failing-call branch is required");
+        }
         // Silence the default hook for the expected panic.
         std::panic::set_hook(Box::new(|_| {}));
         let result = catch_unwind(AssertUnwindSafe(|| {
