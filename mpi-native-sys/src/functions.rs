@@ -156,6 +156,26 @@ macro_rules! thunk {
     };
 }
 
+/// The real `MPI_Abort`, reachable only through [`MPI_Abort`] below.
+mod real_abort {
+    use super::*;
+    thunk!(MPI_Abort(h comm, v errorcode: c_int) -> c_int);
+}
+
+/// `MPI_Abort`, refused **on purpose** while a host owns MPI.
+///
+/// `MPI_Abort` terminates every process of the job, so a Rust library inside a host (MPI.jl,
+/// mpi4py) must not call it on the host's behalf. When the MPI library was already loaded in
+/// the process at its first lookup, this panics with [`crate::UnsupportedMpiCall`] and counts
+/// as a stub hit ([`crate::stub_hits`]), like a stub. When [`crate::loader::standalone`]
+/// loaded the library itself there is no host to protect and this is the real call.
+pub unsafe fn MPI_Abort(comm: MPI_Comm, errorcode: c_int) -> c_int {
+    if crate::loader::host_owned() {
+        crate::stub("MPI_Abort")
+    }
+    real_abort::MPI_Abort(comm, errorcode)
+}
+
 thunk!(MPI_Init_thread(v argc: *mut c_int, v argv: *mut *mut *mut c_char, v required: c_int, v provided: *mut c_int) -> c_int);
 thunk!(MPI_Initialized(v flag: *mut c_int) -> c_int);
 thunk!(MPI_Finalize() -> c_int);
@@ -549,6 +569,7 @@ mod tests {
     /// rsmpi-rt's `ffi` calls compile unchanged. A compile-time check; nothing is called.
     #[test]
     fn carried_functions_keep_their_neutral_signatures() {
+        let _: unsafe fn(MPI_Comm, c_int) -> c_int = MPI_Abort;
         let _: unsafe fn(
             *const c_void,
             *mut c_void,

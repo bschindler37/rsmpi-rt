@@ -83,8 +83,22 @@ MPI-IO (`MPI_File_*`) is not carried: `MPI_File` is a pointer handle in MPICH. I
 pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_MODE_*`,
 `MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, ...) are still stubs. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
 increments `mpi_native_sys::stub_hits()`. `ci/run-native-scenarios.sh` runs the scenarios under
-`mpiexec` on whatever MPI library is installed and checks that the library exports every carried
-symbol.
+`mpiexec` on whatever MPI library is installed, checks that the library exports every carried
+symbol, and runs `tests/native_abort.rs` (the `MPI_Abort` refusal under a host, the real abort
+standalone).
+
+#### Intentional refusals
+
+Some names are refused on purpose, not because they are missing. They are real functions in the
+loaded library that a Rust library must not call on a host's behalf.
+
+* `MPI_Abort` terminates every process of the job. While a host owns MPI, it panics with
+  `UnsupportedMpiCall` and increments `stub_hits()`, like a stub. A host owns MPI when the MPI library
+  was already in the process at the first lookup. When the backend loaded the library itself (the
+  standalone path: `MPI_NATIVE_LIB` or the soname search), `MPI_Abort` is the real call. This
+  follows who loaded the library, not who called `MPI_Init`: a host that has loaded MPI but not
+  initialized it still refuses, and a program that loads MPI through the backend and initializes
+  it itself can abort.
 
 ## Optional Features
 

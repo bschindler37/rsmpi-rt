@@ -10,7 +10,7 @@ run them under `mpiexec` on MPICH and Open MPI.
 
 `mpi-native-sys/gen/gen_stubs.py` now also generates a `thunk!` for every `ffi` function whose
 arguments are only handles, scalars and plain pointers (125 functions, listed with the reason
-for every remaining stub in `mpi-native-sys/gen/coverage.md`; 216 function stubs remain besides
+for every remaining stub in `mpi-native-sys/gen/coverage.md`; 215 function stubs remain besides
 the `RSMPI_*` constant accessors). `MPI_File` is a pointer handle in MPICH, so every MPI-IO
 function stays a stub until a dedicated MPI-IO change. `MPI_Aint_add` and `MPI_Aint_diff` are
 computed in Rust, since Open MPI implements them as macros. Integer constants pass through
@@ -19,6 +19,20 @@ untranslated and must come from the `RSMPI_*` accessors; several of those (`MPI_
 accessor. `Communicator::get_name` no longer reads an uninitialized buffer (a bug inherited from
 upstream rsmpi). The scenario
 script additionally checks that the loaded library exports every carried symbol.
+
+`MPI_Abort` is now an intentional, documented refusal under a host-owned MPI in the
+`mpi-native-sys-backend`: when the MPI library was already in the process at the first lookup it
+panics with `UnsupportedMpiCall` and is counted by `stub_hits()`, as before. When the backend
+loaded the library itself (the standalone path) it is the real call, which ends the whole job.
+`tests/native_abort.rs` checks both under `mpiexec`; `libc` is a new dev-dependency of the root
+crate for it. The README lists the intentional refusals in one place.
+
+The native scenario harness no longer hangs when a scenario fails on one rank (a failed assertion
+or a stub panic): the rank reports the failure and exits nonzero without `MPI_Finalize`, so the
+launcher ends the job instead of leaving the other ranks in a collective. A standalone run
+without an MPI library now prints one dedicated skip marker line, and
+`ci/check-native-symbols.sh` accepts a skip only for that exact line, with no library record and
+no `RSMPI_NATIVE_EXPECT_FAMILY`.
 
 The safe layer no longer reads MPI output arguments that MPI did not write. With
 `MPI_ERRORS_RETURN` (the default of mpi4py and MPI.jl) a failing call may leave its output
