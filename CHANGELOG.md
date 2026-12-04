@@ -25,8 +25,8 @@ functions not listed below are still stubs. `ci/run-native-scenarios.sh` and the
 run them under `mpiexec` on MPICH and Open MPI.
 
 `mpi-native-sys/gen/gen_stubs.py` now also generates a `thunk!` for every `ffi` function whose
-arguments are only handles, scalars and plain pointers (125 functions, listed with the reason
-for every remaining stub in `mpi-native-sys/gen/coverage.md`; 215 function stubs remain besides
+arguments are only handles, scalars and plain pointers (125 functions, 131 with the out-handle kinds above, listed with the reason
+for every remaining stub in `mpi-native-sys/gen/coverage.md`; 209 function stubs remain besides
 the `RSMPI_*` constant accessors). `MPI_File` is a pointer handle in MPICH, so every MPI-IO
 function stays a stub until a dedicated MPI-IO change. `MPI_Aint_add` and `MPI_Aint_diff` are
 computed in Rust, since Open MPI implements them as macros. Integer constants pass through
