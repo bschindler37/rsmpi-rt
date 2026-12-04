@@ -53,6 +53,74 @@ pub struct Consts {
     pub comm_type_shared: c_int,
     pub max_processor_name: c_int,
     pub max_library_version_string: c_int,
+    // Error classes (predefined, not the MPI-4 additions), predefined attribute keys, the type
+    // classes of `MPI_Type_match_size` and `MPI_COMBINER_NAMED`.
+    pub err_access: c_int,
+    pub err_amode: c_int,
+    pub err_arg: c_int,
+    pub err_assert: c_int,
+    pub err_bad_file: c_int,
+    pub err_base: c_int,
+    pub err_buffer: c_int,
+    pub err_comm: c_int,
+    pub err_conversion: c_int,
+    pub err_count: c_int,
+    pub err_dims: c_int,
+    pub err_disp: c_int,
+    pub err_dup_datarep: c_int,
+    pub err_file: c_int,
+    pub err_file_exists: c_int,
+    pub err_file_in_use: c_int,
+    pub err_group: c_int,
+    pub err_info: c_int,
+    pub err_info_key: c_int,
+    pub err_info_nokey: c_int,
+    pub err_info_value: c_int,
+    pub err_intern: c_int,
+    pub err_in_status: c_int,
+    pub err_io: c_int,
+    pub err_keyval: c_int,
+    pub err_lastcode: c_int,
+    pub err_locktype: c_int,
+    pub err_name: c_int,
+    pub err_not_same: c_int,
+    pub err_no_mem: c_int,
+    pub err_no_space: c_int,
+    pub err_no_such_file: c_int,
+    pub err_op: c_int,
+    pub err_other: c_int,
+    pub err_pending: c_int,
+    pub err_port: c_int,
+    pub err_quota: c_int,
+    pub err_rank: c_int,
+    pub err_read_only: c_int,
+    pub err_request: c_int,
+    pub err_rma_attach: c_int,
+    pub err_rma_conflict: c_int,
+    pub err_rma_flavor: c_int,
+    pub err_rma_range: c_int,
+    pub err_rma_shared: c_int,
+    pub err_rma_sync: c_int,
+    pub err_root: c_int,
+    pub err_service: c_int,
+    pub err_size: c_int,
+    pub err_spawn: c_int,
+    pub err_tag: c_int,
+    pub err_topology: c_int,
+    pub err_truncate: c_int,
+    pub err_type: c_int,
+    pub err_unknown: c_int,
+    pub err_unsupported_datarep: c_int,
+    pub err_unsupported_operation: c_int,
+    pub err_win: c_int,
+    pub host: c_int,
+    pub io: c_int,
+    pub wtime_is_global: c_int,
+    pub lastusedcode: c_int,
+    pub typeclass_integer: c_int,
+    pub typeclass_real: c_int,
+    pub typeclass_complex: c_int,
+    pub combiner_named: c_int,
     pub byte: usize,
     pub int8_t: usize,
     pub int16_t: usize,
@@ -185,6 +253,72 @@ impl Consts {
                 comm_type_shared: 1,
                 max_processor_name: 128,
                 max_library_version_string: 8192,
+                err_access: 20,
+                err_amode: 21,
+                err_arg: 12,
+                err_assert: 53,
+                err_bad_file: 22,
+                err_base: 46,
+                err_buffer: 1,
+                err_comm: 5,
+                err_conversion: 23,
+                err_count: 2,
+                err_dims: 11,
+                err_disp: 52,
+                err_dup_datarep: 24,
+                err_file: 27,
+                err_file_exists: 25,
+                err_file_in_use: 26,
+                err_group: 8,
+                err_info: 28,
+                err_info_key: 29,
+                err_info_nokey: 31,
+                err_info_value: 30,
+                err_intern: 16,
+                err_in_status: 17,
+                err_io: 32,
+                err_keyval: 48,
+                err_lastcode: 0x3fff_ffff,
+                err_locktype: 47,
+                err_name: 33,
+                err_not_same: 35,
+                err_no_mem: 34,
+                err_no_space: 36,
+                err_no_such_file: 37,
+                err_op: 9,
+                err_other: 15,
+                err_pending: 18,
+                err_port: 38,
+                err_quota: 39,
+                err_rank: 6,
+                err_read_only: 40,
+                err_request: 19,
+                err_rma_attach: 56,
+                err_rma_conflict: 49,
+                err_rma_flavor: 58,
+                err_rma_range: 55,
+                err_rma_shared: 57,
+                err_rma_sync: 50,
+                err_root: 7,
+                err_service: 41,
+                err_size: 51,
+                err_spawn: 42,
+                err_tag: 4,
+                err_topology: 10,
+                err_truncate: 14,
+                err_type: 3,
+                err_unknown: 13,
+                err_unsupported_datarep: 43,
+                err_unsupported_operation: 44,
+                err_win: 45,
+                host: 0x6440_0003,
+                io: 0x6440_0005,
+                wtime_is_global: 0x6440_0007,
+                lastusedcode: 0x6440_000b,
+                typeclass_integer: 2,
+                typeclass_real: 1,
+                typeclass_complex: 3,
+                combiner_named: 1,
                 byte: 0x4c00_010d,
                 int8_t: 0x4c00_0137,
                 int16_t: 0x4c00_0238,
@@ -300,6 +434,72 @@ impl Consts {
                 comm_type_shared: 221,
                 max_processor_name: 256,
                 max_library_version_string: 8192,
+                err_access: 20,
+                err_amode: 21,
+                err_arg: 13,
+                err_assert: 22,
+                err_bad_file: 23,
+                err_base: 24,
+                err_buffer: 1,
+                err_comm: 5,
+                err_conversion: 25,
+                err_count: 2,
+                err_dims: 12,
+                err_disp: 26,
+                err_dup_datarep: 27,
+                err_file: 30,
+                err_file_exists: 28,
+                err_file_in_use: 29,
+                err_group: 9,
+                err_info: 34,
+                err_info_key: 31,
+                err_info_nokey: 32,
+                err_info_value: 33,
+                err_intern: 17,
+                err_in_status: 19,
+                err_io: 35,
+                err_keyval: 36,
+                err_lastcode: 16383,
+                err_locktype: 37,
+                err_name: 38,
+                err_not_same: 40,
+                err_no_mem: 39,
+                err_no_space: 41,
+                err_no_such_file: 42,
+                err_op: 10,
+                err_other: 16,
+                err_pending: 18,
+                err_port: 43,
+                err_quota: 44,
+                err_rank: 6,
+                err_read_only: 45,
+                err_request: 7,
+                err_rma_attach: 46,
+                err_rma_conflict: 47,
+                err_rma_flavor: 57,
+                err_rma_range: 48,
+                err_rma_shared: 49,
+                err_rma_sync: 50,
+                err_root: 8,
+                err_service: 51,
+                err_size: 52,
+                err_spawn: 53,
+                err_tag: 4,
+                err_topology: 11,
+                err_truncate: 15,
+                err_type: 3,
+                err_unknown: 14,
+                err_unsupported_datarep: 54,
+                err_unsupported_operation: 55,
+                err_win: 56,
+                host: 503,
+                io: 502,
+                wtime_is_global: 504,
+                lastusedcode: 506,
+                typeclass_integer: 192,
+                typeclass_real: 193,
+                typeclass_complex: 194,
+                combiner_named: 101,
                 byte: 0x247,
                 int8_t: 0x240,
                 int16_t: 0x248,
@@ -417,6 +617,72 @@ impl Consts {
                 comm_type_shared: 0,
                 max_processor_name: 256,
                 max_library_version_string: 256,
+                err_access: 20,
+                err_amode: 21,
+                err_arg: 13,
+                err_assert: 22,
+                err_bad_file: 23,
+                err_base: 24,
+                err_buffer: 1,
+                err_comm: 5,
+                err_conversion: 25,
+                err_count: 2,
+                err_dims: 12,
+                err_disp: 26,
+                err_dup_datarep: 27,
+                err_file: 30,
+                err_file_exists: 28,
+                err_file_in_use: 29,
+                err_group: 9,
+                err_info: 34,
+                err_info_key: 31,
+                err_info_nokey: 32,
+                err_info_value: 33,
+                err_intern: 17,
+                err_in_status: 18,
+                err_io: 35,
+                err_keyval: 36,
+                err_lastcode: 92,
+                err_locktype: 37,
+                err_name: 38,
+                err_not_same: 40,
+                err_no_mem: 39,
+                err_no_space: 41,
+                err_no_such_file: 42,
+                err_op: 10,
+                err_other: 16,
+                err_pending: 19,
+                err_port: 43,
+                err_quota: 44,
+                err_rank: 6,
+                err_read_only: 45,
+                err_request: 7,
+                err_rma_attach: 69,
+                err_rma_conflict: 46,
+                err_rma_flavor: 70,
+                err_rma_range: 68,
+                err_rma_shared: 71,
+                err_rma_sync: 47,
+                err_root: 8,
+                err_service: 48,
+                err_size: 49,
+                err_spawn: 50,
+                err_tag: 4,
+                err_topology: 11,
+                err_truncate: 15,
+                err_type: 3,
+                err_unknown: 14,
+                err_unsupported_datarep: 51,
+                err_unsupported_operation: 52,
+                err_win: 53,
+                host: 1,
+                io: 2,
+                wtime_is_global: 3,
+                lastusedcode: 5,
+                typeclass_integer: 1,
+                typeclass_real: 2,
+                typeclass_complex: 3,
+                combiner_named: 0,
                 byte: addr("ompi_mpi_byte"),
                 int8_t: addr("ompi_mpi_int8_t"),
                 int16_t: addr("ompi_mpi_int16_t"),
@@ -540,6 +806,129 @@ mod tests {
             (0x58000001, 0x58000002, 0x58000003)
         );
         assert_eq!((a.op_sum, a.op_min, a.op_max), (0x21, 0x22, 0x23));
+    }
+
+    /// Every `err_*` field of the table as `(field, value)`, read from its `Debug` output so
+    /// the list cannot drift from the struct.
+    fn error_classes(c: &Consts) -> Vec<(String, c_int)> {
+        format!("{c:#?}")
+            .lines()
+            .filter_map(|line| {
+                let (name, value) = line.trim().trim_end_matches(',').split_once(": ")?;
+                name.starts_with("err_")
+                    .then(|| Some((name.to_string(), value.parse().ok()?)))?
+            })
+            .collect()
+    }
+
+    #[test]
+    fn error_classes_are_distinct_and_below_lastcode_in_every_family() {
+        for (family, c) in [
+            (Family::Mpich, Consts::for_family(Family::Mpich, |_| 0)),
+            (
+                Family::StandardAbi,
+                Consts::for_family(Family::StandardAbi, |_| 0),
+            ),
+            (Family::OpenMpi, Consts::for_family(Family::OpenMpi, |_| 0)),
+        ] {
+            let classes = error_classes(&c);
+            assert_eq!(classes.len(), 58, "{family:?}: the 58 predefined classes");
+            let mut values: Vec<c_int> = classes.iter().map(|(_, v)| *v).collect();
+            values.sort_unstable();
+            values.dedup();
+            assert_eq!(values.len(), classes.len(), "{family:?}: classes collide");
+            for (name, v) in &classes {
+                assert!(*v >= 1, "{family:?}: {name} = {v} is not above MPI_SUCCESS");
+                if name != "err_lastcode" {
+                    assert!(*v < c.err_lastcode, "{family:?}: {name} = {v} >= LASTCODE");
+                }
+            }
+        }
+    }
+
+    /// The families do not share class numbers: these values differ between the headers, so a
+    /// table copied from another family fails here.
+    #[test]
+    fn error_classes_take_each_familys_own_numbers() {
+        let m = Consts::for_family(Family::Mpich, |_| 0);
+        let a = Consts::for_family(Family::StandardAbi, |_| 0);
+        let o = Consts::for_family(Family::OpenMpi, |_| 0);
+        // `MPI_ERR_COUNT`, `MPI_ERR_TYPE`, `MPI_ERR_TAG`, `MPI_ERR_RANK` agree everywhere.
+        for c in [&m, &a, &o] {
+            assert_eq!(
+                (c.err_count, c.err_type, c.err_tag, c.err_rank),
+                (2, 3, 4, 6)
+            );
+        }
+        assert_eq!((m.err_root, a.err_root, o.err_root), (7, 8, 8));
+        assert_eq!(
+            (m.err_truncate, a.err_truncate, o.err_truncate),
+            (14, 15, 15)
+        );
+        assert_eq!((m.err_pending, m.err_in_status), (18, 17));
+        assert_eq!((a.err_pending, a.err_in_status), (18, 19));
+        assert_eq!((o.err_pending, o.err_in_status), (19, 18));
+        assert_eq!(
+            (m.err_lastcode, a.err_lastcode, o.err_lastcode),
+            (0x3fff_ffff, 16383, 92)
+        );
+    }
+
+    #[test]
+    fn attribute_keys_type_classes_and_combiner_take_each_familys_own_numbers() {
+        let m = Consts::for_family(Family::Mpich, |_| 0);
+        let a = Consts::for_family(Family::StandardAbi, |_| 0);
+        let o = Consts::for_family(Family::OpenMpi, |_| 0);
+        for (name, c) in [("mpich", &m), ("abi", &a), ("ompi", &o)] {
+            let mut keys = [
+                c.tag_ub,
+                c.host,
+                c.io,
+                c.wtime_is_global,
+                c.appnum,
+                c.lastusedcode,
+                c.universe_size,
+            ];
+            keys.sort_unstable();
+            assert!(
+                keys.windows(2).all(|w| w[0] != w[1]),
+                "{name}: attribute keys collide"
+            );
+            let classes = [c.typeclass_integer, c.typeclass_real, c.typeclass_complex];
+            assert!(
+                classes[0] != classes[1] && classes[1] != classes[2] && classes[0] != classes[2],
+                "{name}: type classes collide"
+            );
+        }
+        // MPICH numbers REAL before INTEGER; the other two do the opposite.
+        assert_eq!(
+            (m.typeclass_real, m.typeclass_integer, m.typeclass_complex),
+            (1, 2, 3)
+        );
+        assert_eq!(
+            (a.typeclass_integer, a.typeclass_real, a.typeclass_complex),
+            (192, 193, 194)
+        );
+        assert_eq!(
+            (o.typeclass_integer, o.typeclass_real, o.typeclass_complex),
+            (1, 2, 3)
+        );
+        assert_eq!(
+            (m.combiner_named, a.combiner_named, o.combiner_named),
+            (1, 101, 0)
+        );
+        assert_eq!(
+            (m.io, m.host, m.wtime_is_global, m.lastusedcode),
+            (0x6440_0005, 0x6440_0003, 0x6440_0007, 0x6440_000b)
+        );
+        assert_eq!(
+            (a.io, a.host, a.wtime_is_global, a.lastusedcode),
+            (502, 503, 504, 506)
+        );
+        assert_eq!(
+            (o.io, o.host, o.wtime_is_global, o.lastusedcode),
+            (2, 1, 3, 5)
+        );
     }
 
     #[test]

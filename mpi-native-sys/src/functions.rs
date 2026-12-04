@@ -361,6 +361,41 @@ pub unsafe fn MPI_Comm_get_errhandler(comm: MPI_Comm, errhandler: *mut MPI_Errha
     }
 }
 
+/// `MPI_Type_match_size(typeclass, size, MPI_Datatype *datatype)`: the library returns one of
+/// its predefined datatypes, in the family's handle type. The result is written only when the
+/// call succeeded; on failure `*datatype` is left as the caller had it.
+pub unsafe fn MPI_Type_match_size(
+    typeclass: c_int,
+    size: c_int,
+    datatype: *mut MPI_Datatype,
+) -> c_int {
+    let lib = loaded();
+    match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(c_int, c_int, *mut c_int) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Type_match_size")));
+            let mut slot: c_int = 0;
+            let rc = f(typeclass, size, &mut slot);
+            if rc == 0 {
+                *datatype = from_int(slot);
+            }
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(c_int, c_int, *mut *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Type_match_size")));
+            let mut slot: *mut c_void = std::ptr::null_mut();
+            let rc = f(typeclass, size, &mut slot);
+            if rc == 0 {
+                *datatype = from_ptr(slot);
+            }
+            rc
+        }
+    }
+}
+
 /// `MPI_Errhandler_free(MPI_Errhandler *errhandler)`: reads the handle, and writes back what
 /// the library leaves (`MPI_ERRHANDLER_NULL`).
 pub unsafe fn MPI_Errhandler_free(errhandler: *mut MPI_Errhandler) -> c_int {
@@ -628,6 +663,7 @@ mod tests {
     #[test]
     fn carried_functions_keep_their_neutral_signatures() {
         let _: unsafe fn(MPI_Comm, c_int) -> c_int = MPI_Abort;
+        let _: unsafe fn(c_int, c_int, *mut MPI_Datatype) -> c_int = MPI_Type_match_size;
         let _: unsafe fn(
             *const c_void,
             *mut c_void,
