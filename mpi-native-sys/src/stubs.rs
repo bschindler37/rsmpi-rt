@@ -1998,14 +1998,6 @@ pub fn RSMPI_COMM_NULL_DELETE_FN_fn() -> MPI_Comm_delete_attr_function {
     crate::stub("RSMPI_COMM_NULL_DELETE_FN_fn")
 }
 
-pub fn RSMPI_COMPLEX32() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX32")
-}
-
-pub fn RSMPI_COMPLEX32_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_COMPLEX32_fn")
-}
-
 pub fn RSMPI_CONVERSION_FN_NULL() -> MPI_Datarep_conversion_function {
     crate::stub("RSMPI_CONVERSION_FN_NULL")
 }
@@ -2792,14 +2784,6 @@ pub fn RSMPI_ORDER_FORTRAN() -> c_int {
 
 pub fn RSMPI_ORDER_FORTRAN_fn() -> c_int {
     crate::stub("RSMPI_ORDER_FORTRAN_fn")
-}
-
-pub fn RSMPI_REAL16() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL16")
-}
-
-pub fn RSMPI_REAL16_fn() -> MPI_Datatype {
-    crate::stub("RSMPI_REAL16_fn")
 }
 
 pub fn RSMPI_REPLACE() -> MPI_Op {

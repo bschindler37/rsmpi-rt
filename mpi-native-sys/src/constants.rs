@@ -298,6 +298,8 @@ constant!(
     MPI_Datatype,
     two_double_precision
 );
+constant!(RSMPI_REAL16, RSMPI_REAL16_fn, MPI_Datatype, real16);
+constant!(RSMPI_COMPLEX32, RSMPI_COMPLEX32_fn, MPI_Datatype, complex32);
 
 // Predefined reduction ops.
 constant!(RSMPI_PROD, RSMPI_PROD_fn, MPI_Op, op_prod);

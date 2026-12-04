@@ -77,8 +77,13 @@ matched probe/receive, error strings, the collectives `MPI_Allreduce`, `MPI_Bcas
 Rust, since Open MPI defines them as macros), and the functions whose arguments are only
 handles, scalars and plain pointers, which `mpi-native-sys/gen/gen_stubs.py` generates (rooted
 and neighbourhood collectives, communicator/group/info/topology queries, attributes, RMA
-synchronization, and more; see `mpi-native-sys/gen/coverage.md`). Of the predefined operations
-only `MPI_MIN`, `MPI_MAX` and `MPI_SUM` are carried, so `RSMPI_PROD` and the other ops are stubs.
+synchronization, and more; see `mpi-native-sys/gen/coverage.md`). The predefined C, C++ and
+Fortran datatypes (including the `MPI_MAXLOC`/`MPI_MINLOC` pair types) and the reduction ops
+`MPI_MIN`, `MPI_MAX`, `MPI_SUM`, `MPI_PROD`, `MPI_LAND`, `MPI_LOR`, `MPI_LXOR`, `MPI_BAND`,
+`MPI_BOR`, `MPI_BXOR`, `MPI_MAXLOC` and `MPI_MINLOC` are carried; `RSMPI_REPLACE`,
+`RSMPI_NO_OP` (one-sided accumulate) and `RSMPI_OP_NULL` stay stubs. The Fortran datatypes are
+returned as the family defines them and are checked against an MPI library built with Fortran
+support.
 MPI-IO (`MPI_File_*`) is not carried: `MPI_File` is a pointer handle in MPICH. Integer constants
 pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_MODE_*`,
 `MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, ...) are still stubs. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and

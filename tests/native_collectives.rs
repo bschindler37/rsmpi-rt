@@ -609,7 +609,7 @@ macro_rules! predefined {
 }
 
 /// The datatypes carried with the constants. The Fortran sizes are the standard kinds
-/// (`INTEGER4` is 4 bytes); the scenario assumes an MPI library built with Fortran support.
+/// (`INTEGER4` is 4 bytes; `REAL16` and `COMPLEX32` are 16 and 32 bytes on both CI libraries); the scenario assumes an MPI library built with Fortran support.
 fn predefined_table() -> Vec<Predefined> {
     vec![
         predefined!(RSMPI_CHAR, ["MPI_CHAR"], 1),
@@ -681,7 +681,9 @@ fn predefined_table() -> Vec<Predefined> {
         predefined!(RSMPI_DOUBLE_PRECISION, ["MPI_DOUBLE_PRECISION"], 8),
         predefined!(RSMPI_COMPLEX, ["MPI_COMPLEX"], 8),
         predefined!(RSMPI_COMPLEX8, ["MPI_COMPLEX8"], 8),
+        predefined!(RSMPI_REAL16, ["MPI_REAL16"], 16),
         predefined!(RSMPI_COMPLEX16, ["MPI_COMPLEX16"], 16),
+        predefined!(RSMPI_COMPLEX32, ["MPI_COMPLEX32"], 32),
         predefined!(RSMPI_DOUBLE_COMPLEX, ["MPI_DOUBLE_COMPLEX"], 16),
         predefined!(RSMPI_LOGICAL, ["MPI_LOGICAL"], 4),
         predefined!(RSMPI_CHARACTER, ["MPI_CHARACTER"], 1),

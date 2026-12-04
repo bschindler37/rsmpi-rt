@@ -113,6 +113,8 @@ pub struct Consts {
     pub two_integer: usize,
     pub two_real: usize,
     pub two_double_precision: usize,
+    pub real16: usize,
+    pub complex32: usize,
     // Predefined reduction ops.
     pub op_prod: usize,
     pub op_land: usize,
@@ -243,6 +245,8 @@ impl Consts {
                 two_integer: 0x4c000820,
                 two_real: 0x4c000821,
                 two_double_precision: 0x4c001023,
+                real16: 0x4c00102b,
+                complex32: 0x4c00202c,
                 // Predefined reduction ops.
                 op_prod: 0x58000004,
                 op_land: 0x58000005,
@@ -356,6 +360,8 @@ impl Consts {
                 two_integer: 0x232,
                 two_real: 0x230,
                 two_double_precision: 0x231,
+                real16: 0x2e2,
+                complex32: 0x2eb,
                 // Predefined reduction ops.
                 op_prod: 0x24,
                 op_land: 0x30,
@@ -471,6 +477,8 @@ impl Consts {
                 two_integer: addr("ompi_mpi_2integer"),
                 two_real: addr("ompi_mpi_2real"),
                 two_double_precision: addr("ompi_mpi_2dblprec"),
+                real16: addr("ompi_mpi_real16"),
+                complex32: addr("ompi_mpi_complex32"),
                 // Predefined reduction ops.
                 op_prod: addr("ompi_mpi_op_prod"),
                 op_land: addr("ompi_mpi_op_land"),
@@ -556,6 +564,8 @@ mod tests {
             "ompi_mpi_integer4",
             "ompi_mpi_dblprec",
             "ompi_mpi_2dblprec",
+            "ompi_mpi_real16",
+            "ompi_mpi_complex32",
         ] {
             assert!(seen.iter().any(|n| n == symbol), "{symbol} not resolved");
         }
@@ -612,7 +622,9 @@ mod tests {
                 ("double_precision", c.double_precision, Some(8)),
                 ("complex", c.complex, Some(8)),
                 ("complex8", c.complex8, Some(8)),
+                ("real16", c.real16, Some(16)),
                 ("complex16", c.complex16, Some(16)),
+                ("complex32", c.complex32, Some(32)),
                 ("double_complex", c.double_complex, Some(16)),
                 ("logical", c.logical, Some(4)),
                 ("character", c.character, Some(1)),
