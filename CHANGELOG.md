@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+`thunk!` in `mpi-native-sys` has two new argument kinds for single-handle out-pointers: `ho` (only
+written) and `hio` (passed in and written back). On MPICH the handle goes through a `c_int` slot
+that is copied to the caller only when the call returns 0, so a failed call never changes the
+caller's handle and a pure out is never read; the pointer families pass the caller's pointer
+through. The generator opens `handle-out` names one by one from an allowlist
+(`OUT_HANDLE_KINDS` in `gen/classify_stubs.py`); the first six are carried and tested by the new
+`out_handles` scenario: `MPI_Comm_group`, `MPI_Group_incl`, `MPI_Group_free`, `MPI_Info_create`,
+`MPI_Info_dup` and `MPI_Info_free`. The other `handle-out` names stay stubs, and the hand-written
+out-handle functions (`MPI_Comm_dup`, ...) are unchanged.
+
 Test harness only, no library change: `ci/check-native-symbols.sh` now also checks the
 hand-written functions, i.e. every literal `resolve(lib, "MPI_...")` in `mpi-native-sys/src`
 (read with whitespace collapsed, so a call that rustfmt breaks over lines is still seen; any
@@ -19,8 +29,8 @@ functions not listed below are still stubs. `ci/run-native-scenarios.sh` and the
 run them under `mpiexec` on MPICH and Open MPI.
 
 `mpi-native-sys/gen/gen_stubs.py` now also generates a `thunk!` for every `ffi` function whose
-arguments are only handles, scalars and plain pointers (125 functions, listed with the reason
-for every remaining stub in `mpi-native-sys/gen/coverage.md`; 215 function stubs remain besides
+arguments are only handles, scalars and plain pointers (125 functions, 131 with the out-handle kinds above, listed with the reason
+for every remaining stub in `mpi-native-sys/gen/coverage.md`; 209 function stubs remain besides
 the `RSMPI_*` constant accessors). `MPI_File` is a pointer handle in MPICH, so every MPI-IO
 function stays a stub until a dedicated MPI-IO change. `MPI_Aint_add` and `MPI_Aint_diff` are
 computed in Rust, since Open MPI implements them as macros. Integer constants pass through

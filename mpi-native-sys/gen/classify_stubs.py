@@ -44,6 +44,21 @@ REFUSE = {
     "MPI_Handler_function": "removed MPI-1 name",
 }
 
+# The `handle-out` names the generator opens, name by name, together with the test that
+# exercises each (tests/native_collectives.rs, scenario `out_handles`). The signature cannot say
+# whether a `*mut MPI_Xxx` is only written (`ho`) or passed in and written back (`hio`), so each
+# out-pointer parameter is listed with its kind. A name is opened only when every `*mut`
+# single-handle parameter is in this table and every other parameter is mechanical. All other
+# `handle-out` names stay stubs. Add a name here together with its test.
+OUT_HANDLE_KINDS = {
+    "MPI_Comm_group": {"group": "ho"},
+    "MPI_Group_incl": {"newgroup": "ho"},
+    "MPI_Group_free": {"group": "hio"},
+    "MPI_Info_create": {"info": "ho"},
+    "MPI_Info_dup": {"newinfo": "ho"},
+    "MPI_Info_free": {"info": "hio"},
+}
+
 # Sentinel-carrying pointer arguments, by parameter name.
 SENTINEL_NAMES = {
     "sendbuf": "MPI_IN_PLACE", "recvbuf": "MPI_IN_PLACE", "buf": "MPI_BOTTOM",
@@ -182,8 +197,11 @@ def mechanical_thunk(name, argstr, ret):
     """The `thunk!` line for a mechanical function, or None if a type is out of scope."""
     ret = ret.replace("->", "").strip()
     parts = []
+    out_kinds = OUT_HANDLE_KINDS.get(name, {})
     for n, t in split_sig(argstr.rstrip(",")):
-        if t in HANDLES:
+        if n in out_kinds and re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES:
+            parts.append(f"{out_kinds[n]} {n}")
+        elif t in HANDLES:
             parts.append(f"h {n}")
         elif t == "*const MPI_Status":
             parts.append(f"cs {n}")
@@ -204,6 +222,13 @@ def is_generated(name, kind, args, ret, flags=None):
         return False
     if bucket == "mechanical":
         return True
+    if name in OUT_HANDLE_KINDS and bucket == "handle-out" and set(reasons) == {"handle-out"}:
+        # Every single-handle pointer must have an explicit kind, or the table is incomplete.
+        n_out = sum(1 for n, t in split_sig(args.rstrip(","))
+                    if re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES)
+        return n_out == len(OUT_HANDLE_KINDS[name]) and all(
+            n in OUT_HANDLE_KINDS[name] for n, t in split_sig(args.rstrip(","))
+            if re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES)
     if bucket == "width" and set(reasons) == {"width"}:
         return not any("MPI_Fint" in r for r in reasons["width"]) and not re.search(r"_(c2f|f2c)$", name)
     return False
@@ -218,6 +243,11 @@ def render_coverage(surface):
         if re.search(r"_(c2f|f2c)$", name) and b != "constant":
             b, r = "width", "MPI_Fint conversion: MPICH Fint==handle int, Open MPI/ABI use a table index; per-family logic"
         gen = "generated" if is_generated(name, kind, args, ret) else "stub"
+        if b == "handle-out":
+            if gen == "generated":
+                r += "; allowlisted: " + ", ".join(f"`{n}` is `{k}`" for n, k in OUT_HANDLE_KINDS[name].items())
+            else:
+                r += "; not in the out-handle allowlist (opens with an entry in `OUT_HANDLE_KINDS` and a test)"
         rows.append((name, b, r, "; ".join(f), gen))
 
     counts = {}

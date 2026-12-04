@@ -63,6 +63,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("all_to_all_varcount", all_to_all_varcount),
     ("generated_thunks", generated_thunks),
     ("errors_return", errors_return),
+    ("out_handles", out_handles),
     ("predefined_datatypes", predefined_datatypes),
     (
         "all_reduce_arithmetic_and_bit_ops",
@@ -563,6 +564,177 @@ fn errors_return(comm: &SimpleCommunicator) {
     let mut sum = 0i32;
     dup.all_reduce_into(&1, &mut sum, SystemOperation::sum());
     assert_eq!(sum, dup.size(), "all_reduce after the error path");
+}
+
+/// The `ho` (only written) and `hio` (passed in, written back) kinds of `thunk!`, through
+/// `MPI_Comm_group`, `MPI_Group_incl`, `MPI_Group_free`, `MPI_Info_create`, `MPI_Info_dup` and
+/// `MPI_Info_free`. On success the caller's handle is written; on a failed call it must be left
+/// untouched (#14), which the second half checks under `MPI_ERRORS_RETURN`.
+fn out_handles(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    let rank = comm.rank();
+
+    // MPI_Comm_group (ho): the group has the communicator's size and rank.
+    let mut group: ffi::MPI_Group = ffi::RSMPI_GROUP_NULL();
+    check(
+        unsafe { ffi::MPI_Comm_group(comm.as_raw(), &mut group) },
+        "MPI_Comm_group",
+    );
+    assert_ne!(group, ffi::RSMPI_GROUP_NULL(), "Comm_group wrote a handle");
+    let (mut gsize, mut grank): (Count, Count) = (-1, -1);
+    unsafe {
+        check(ffi::MPI_Group_size(group, &mut gsize), "MPI_Group_size");
+        check(ffi::MPI_Group_rank(group, &mut grank), "MPI_Group_rank");
+    }
+    assert_eq!((gsize, grank), (size, rank), "group size and rank");
+
+    // MPI_Group_incl (ho): the first two ranks. Every rank can ask, in or out of the subgroup.
+    let ranks: [Count; 2] = [0, 1];
+    let mut subgroup: ffi::MPI_Group = ffi::RSMPI_GROUP_NULL();
+    check(
+        unsafe { ffi::MPI_Group_incl(group, 2, ranks.as_ptr(), &mut subgroup) },
+        "MPI_Group_incl",
+    );
+    let (mut subsize, mut subrank): (Count, Count) = (-1, -1);
+    unsafe {
+        check(
+            ffi::MPI_Group_size(subgroup, &mut subsize),
+            "MPI_Group_size",
+        );
+        check(
+            ffi::MPI_Group_rank(subgroup, &mut subrank),
+            "MPI_Group_rank",
+        );
+    }
+    assert_eq!(subsize, 2, "subgroup size");
+    if rank < 2 {
+        assert_eq!(subrank, rank, "rank in the subgroup");
+    } else {
+        assert_eq!(subrank, ffi::RSMPI_UNDEFINED(), "rank outside the subgroup");
+    }
+
+    // MPI_Group_free (hio): reads the handle, writes MPI_GROUP_NULL back.
+    for handle in [&mut subgroup, &mut group] {
+        check(unsafe { ffi::MPI_Group_free(handle) }, "MPI_Group_free");
+        assert_eq!(
+            *handle,
+            ffi::RSMPI_GROUP_NULL(),
+            "Group_free writes GROUP_NULL"
+        );
+    }
+
+    // MPI_Info_create (ho), MPI_Info_set, MPI_Info_get_nkeys, MPI_Info_dup (ho).
+    let mut info: ffi::MPI_Info = ffi::RSMPI_INFO_NULL();
+    check(
+        unsafe { ffi::MPI_Info_create(&mut info) },
+        "MPI_Info_create",
+    );
+    assert_ne!(info, ffi::RSMPI_INFO_NULL(), "Info_create wrote a handle");
+    let set = |info: ffi::MPI_Info, key: &[u8], value: &[u8]| {
+        check(
+            unsafe { ffi::MPI_Info_set(info, key.as_ptr().cast(), value.as_ptr().cast()) },
+            "MPI_Info_set",
+        )
+    };
+    set(info, b"alpha\0", b"1\0");
+    set(info, b"beta\0", b"2\0");
+    let nkeys = |info: ffi::MPI_Info| {
+        let mut n: Count = -1;
+        check(
+            unsafe { ffi::MPI_Info_get_nkeys(info, &mut n) },
+            "MPI_Info_get_nkeys",
+        );
+        n
+    };
+    assert_eq!(nkeys(info), 2, "Info_get_nkeys");
+    let mut copy: ffi::MPI_Info = ffi::RSMPI_INFO_NULL();
+    check(
+        unsafe { ffi::MPI_Info_dup(info, &mut copy) },
+        "MPI_Info_dup",
+    );
+    assert_ne!(copy, ffi::RSMPI_INFO_NULL(), "Info_dup wrote a handle");
+    assert_eq!(nkeys(copy), 2, "the duplicate has the same keys");
+
+    // MPI_Info_free (hio) for every info created.
+    for handle in [&mut info, &mut copy] {
+        check(unsafe { ffi::MPI_Info_free(handle) }, "MPI_Info_free");
+        assert_eq!(
+            *handle,
+            ffi::RSMPI_INFO_NULL(),
+            "Info_free writes INFO_NULL"
+        );
+    }
+
+    // Write-back only on success. An error that belongs to no communicator is reported through
+    // the handler of MPI_COMM_WORLD or MPI_COMM_SELF, depending on the library. The scenario
+    // sets MPI_ERRORS_RETURN on both and restores what it found before it leaves.
+    let world = ffi::RSMPI_COMM_WORLD();
+    let selfc = ffi::RSMPI_COMM_SELF();
+    let saved: Vec<(ffi::MPI_Comm, ffi::MPI_Errhandler)> = [world, selfc]
+        .into_iter()
+        .map(|c| {
+            let mut handler: ffi::MPI_Errhandler = 0;
+            check(
+                unsafe { ffi::MPI_Comm_get_errhandler(c, &mut handler) },
+                "MPI_Comm_get_errhandler",
+            );
+            check(
+                unsafe { ffi::MPI_Comm_set_errhandler(c, ffi::RSMPI_ERRORS_RETURN()) },
+                "MPI_Comm_set_errhandler",
+            );
+            (c, handler)
+        })
+        .collect();
+
+    const SENTINEL: ffi::MPI_Info = 0x5e17_ab1e;
+    let mut exercised = [false; 2];
+
+    // ho: duplicating MPI_INFO_NULL is an error; the caller's output keeps its sentinel.
+    let mut out: ffi::MPI_Info = SENTINEL;
+    let rc = unsafe { ffi::MPI_Info_dup(ffi::RSMPI_INFO_NULL(), &mut out) };
+    if rc != ffi::RSMPI_SUCCESS() {
+        assert_eq!(out, SENTINEL, "a failed ho call must not write its output");
+        exercised[0] = true;
+    } else {
+        // Unchecked build: the call succeeded and made an info that must not leak.
+        check(unsafe { ffi::MPI_Info_free(&mut out) }, "MPI_Info_free");
+    }
+
+    // hio: freeing MPI_GROUP_NULL is an error in every library. No second, distinct handle fails
+    // cleanly (freeing MPI_GROUP_EMPTY aborts Open MPI), so the seed equals the value a wrong
+    // unconditional write-back would produce: this checks that the failing call is accepted and
+    // leaves the handle as it was. The write-back rule itself is checked with a fake failing
+    // result by the unit test `out_handles_are_written_back_only_on_success`.
+    let mut handle: ffi::MPI_Group = ffi::RSMPI_GROUP_NULL();
+    let rc = unsafe { ffi::MPI_Group_free(&mut handle) };
+    if rc != ffi::RSMPI_SUCCESS() {
+        assert_eq!(
+            handle,
+            ffi::RSMPI_GROUP_NULL(),
+            "a failed hio call must not write its handle back"
+        );
+        exercised[1] = true;
+    }
+
+    for (c, handler) in saved {
+        let mut handler = handler;
+        check(
+            unsafe { ffi::MPI_Comm_set_errhandler(c, handler) },
+            "MPI_Comm_set_errhandler",
+        );
+        check(
+            unsafe { ffi::MPI_Errhandler_free(&mut handler) },
+            "MPI_Errhandler_free",
+        );
+    }
+    for (kind, done) in ["ho", "hio"].into_iter().zip(exercised) {
+        if !done {
+            println!(
+                "rank {rank}: out_handles: NOT EXERCISED: no failing call was found for the {kind} \
+                 kind, so this MPI build does not check parameters; its write-back rule is not tested here"
+            );
+        }
+    }
 }
 
 /// `size_of` of C `long double`: 16 bytes on x86-64 and on AArch64 Linux, 8 on Apple silicon

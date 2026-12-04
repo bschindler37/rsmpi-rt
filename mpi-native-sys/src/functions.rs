@@ -84,25 +84,69 @@ unsafe fn read_status(lib: &Loaded, status: *mut MPI_Status, rc: c_int) {
 
 macro_rules! neutral_ty {
     (h) => { usize };
+    (ho) => { *mut usize };
+    (hio) => { *mut usize };
     (cs) => { *const MPI_Status };
     (s) => { *mut MPI_Status };
     (v $t:ty) => { $t };
 }
 macro_rules! int_ty {
     (h) => { c_int };
+    (ho) => { *mut c_int };
+    (hio) => { *mut c_int };
     (cs) => { *const c_void };
     (s) => { *mut c_void };
     (v $t:ty) => { $t };
 }
 macro_rules! ptr_ty {
     (h) => { *mut c_void };
+    // The crate is 64-bit only (`types.rs`): `*mut usize` and `*mut *mut c_void` point at the
+    // same 8 bytes, so the caller's pointer goes to the library as it is.
+    (ho) => { *mut *mut c_void };
+    (hio) => { *mut *mut c_void };
     (cs) => { *const c_void };
     (s) => { *mut c_void };
     (v $t:ty) => { $t };
 }
+/// The MPICH-ABI prologue of one argument. A handle out-pointer (`ho`, `hio`) becomes a pair
+/// (the caller's pointer, a `c_int` slot for the library); `ho` starts at zero and never reads
+/// the caller's memory, `hio` starts from the handle the caller passed in. Other kinds are
+/// unchanged.
+macro_rules! int_pre {
+    ($a:ident, ho) => {
+        ($a, 0 as c_int)
+    };
+    ($a:ident, hio) => {
+        ($a, to_int(*$a))
+    };
+    ($a:ident, $k:ident) => {
+        $a
+    };
+}
+/// The MPICH-ABI epilogue of one argument: the slot is copied to the caller only when the
+/// call succeeded (`rc == 0`), because a failed call may not have written it (#14).
+macro_rules! int_post {
+    ($a:ident, ho, $rc:ident) => {
+        if $rc == 0 {
+            *$a.0 = from_int($a.1);
+        }
+    };
+    ($a:ident, hio, $rc:ident) => {
+        if $rc == 0 {
+            *$a.0 = from_int($a.1);
+        }
+    };
+    ($a:ident, $k:ident, $rc:ident) => {};
+}
 macro_rules! int_conv {
     ($lib:ident, $a:ident, h) => {
         to_int($a)
+    };
+    ($lib:ident, $a:ident, ho) => {
+        &mut $a.1
+    };
+    ($lib:ident, $a:ident, hio) => {
+        &mut $a.1
     };
     ($lib:ident, $a:ident, cs) => {
         (*$a).raw_const_ptr()
@@ -118,6 +162,12 @@ macro_rules! ptr_conv {
     ($lib:ident, $a:ident, h) => {
         to_ptr($a)
     };
+    ($lib:ident, $a:ident, ho) => {
+        $a as *mut *mut c_void
+    };
+    ($lib:ident, $a:ident, hio) => {
+        $a as *mut *mut c_void
+    };
     ($lib:ident, $a:ident, cs) => {
         (*$a).raw_const_ptr()
     };
@@ -129,8 +179,13 @@ macro_rules! ptr_conv {
     };
 }
 
-/// A thunk whose arguments are handles (`h`), statuses (`s`, `cs`) or plain values
-/// (`v name: ty`). Out-parameter handles are written by hand below.
+/// A thunk whose arguments are handles (`h`), statuses (`s`, `cs`), plain values
+/// (`v name: ty`) or single-handle out-pointers: `ho` (only written, e.g. `MPI_Comm_group`'s
+/// `MPI_Group *`) and `hio` (passed in and written back, e.g. `MPI_Group_free`).
+///
+/// In the MPICH arm an out-pointer goes through a `c_int` slot that is copied to the caller
+/// only when the call returns 0, so a failed call never changes the caller's handle and a pure
+/// out is never read. The pointer families pass the caller's pointer through.
 macro_rules! thunk {
     ($name:ident ( $( $k:ident $arg:ident $(: $ty:ty)? ),* ) -> $ret:ty) => {
         pub unsafe fn $name($( $arg: neutral_ty!($k $($ty)?) ),*) -> $ret {
@@ -142,7 +197,10 @@ macro_rules! thunk {
                     static FN: OnceLock<usize> = OnceLock::new();
                     let p = *FN.get_or_init(|| resolve(lib, csym));
                     let f: F = std::mem::transmute::<usize, F>(p);
-                    f($( int_conv!(lib, $arg, $k) ),*)
+                    $( #[allow(unused_mut)] let mut $arg = int_pre!($arg, $k); )*
+                    let rc = f($( int_conv!(lib, $arg, $k) ),*);
+                    $( int_post!($arg, $k, rc); )*
+                    rc
                 }
                 Family::OpenMpi | Family::StandardAbi => {
                     type F = unsafe extern "C" fn($( ptr_ty!($k $($ty)?) ),*) -> $ret;
@@ -600,6 +658,84 @@ mod tests {
             MPI_Datatype,
             MPI_Comm,
         ) -> c_int = MPI_Alltoallv;
+    }
+
+    /// The out-handle thunks keep the neutral signature of their panic stubs, and the `ho` and
+    /// `hio` kinds have the neutral type the `ffi` surface expects (`*mut MPI_Xxx`, which is
+    /// `*mut usize`) and the family-specific types the library is called with.
+    #[test]
+    fn out_handle_kinds_have_the_expected_types() {
+        let _: unsafe fn(MPI_Comm, *mut MPI_Group) -> c_int = MPI_Comm_group;
+        let _: unsafe fn(MPI_Group, c_int, *const c_int, *mut MPI_Group) -> c_int = MPI_Group_incl;
+        let _: unsafe fn(*mut MPI_Group) -> c_int = MPI_Group_free;
+        let _: unsafe fn(*mut MPI_Info) -> c_int = MPI_Info_create;
+        let _: unsafe fn(MPI_Info, *mut MPI_Info) -> c_int = MPI_Info_dup;
+        let _: unsafe fn(*mut MPI_Info) -> c_int = MPI_Info_free;
+
+        let _: neutral_ty!(ho) = std::ptr::null_mut::<MPI_Group>();
+        let _: neutral_ty!(hio) = std::ptr::null_mut::<MPI_Info>();
+        let _: int_ty!(ho) = std::ptr::null_mut::<c_int>();
+        let _: int_ty!(hio) = std::ptr::null_mut::<c_int>();
+        let _: ptr_ty!(ho) = std::ptr::null_mut::<*mut c_void>();
+        let _: ptr_ty!(hio) = std::ptr::null_mut::<*mut c_void>();
+        // The pointer families pass the caller's pointer through, so both must be 8 bytes wide.
+        assert_eq!(
+            std::mem::size_of::<usize>(),
+            std::mem::size_of::<*mut c_void>()
+        );
+    }
+
+    /// The MPICH-arm prologue and epilogue of `ho` and `hio`, with a fake library result: a
+    /// handle is copied to the caller only when `rc == 0`, a pure out is never read, an in/out
+    /// starts from the caller's handle.
+    #[test]
+    fn out_handles_are_written_back_only_on_success() {
+        let mut caller: usize = 0x1234;
+        let p: *mut usize = &mut caller;
+
+        // hio: the slot is seeded from the caller's handle.
+        let mut hio = unsafe { int_pre!(p, hio) };
+        assert_eq!(hio.1, 0x1234);
+        hio.1 = 7; // the library "wrote" a new handle
+        let failed: c_int = 5;
+        unsafe {
+            int_post!(hio, hio, failed);
+        };
+        assert_eq!(
+            caller, 0x1234,
+            "a failed hio call leaves the caller's handle"
+        );
+        let ok: c_int = 0;
+        unsafe {
+            int_post!(hio, hio, ok);
+        };
+        assert_eq!(caller, 7, "a successful hio call writes the slot back");
+
+        // ho: the slot starts at zero and the caller's memory is not read (a null pointer is fine
+        // until the epilogue writes).
+        let null: *mut usize = std::ptr::null_mut();
+        let ho = int_pre!(null, ho);
+        assert_eq!(ho.1, 0);
+        let mut caller: usize = 0x5678;
+        let p: *mut usize = &mut caller;
+        let mut ho = int_pre!(p, ho);
+        ho.1 = 9;
+        unsafe {
+            int_post!(ho, ho, failed);
+        };
+        assert_eq!(
+            caller, 0x5678,
+            "a failed ho call leaves the caller's handle"
+        );
+        unsafe {
+            int_post!(ho, ho, ok);
+        };
+        assert_eq!(caller, 9, "a successful ho call writes the slot");
+
+        // The other kinds are unchanged by the prologue and the epilogue.
+        let h = int_pre!(caller, h);
+        assert_eq!(h, 9);
+        int_post!(h, h, failed);
     }
 }
 
