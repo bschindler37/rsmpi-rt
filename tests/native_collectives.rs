@@ -573,7 +573,7 @@ const LONG_DOUBLE_SIZE: usize = if cfg!(any(
 /// `size_of` of C `wchar_t`.
 const WCHAR_SIZE: usize = if cfg!(windows) { 2 } else { 4 };
 
-/// One predefined datatype: its accessor, the accepted `MPI_Type_get_name` names, and the
+/// One predefined datatype: its accessor, the `MPI_Type_get_name` name, and the
 /// size in bytes of the data it describes (`MPI_Type_size`).
 struct Predefined {
     accessor: &'static str,
