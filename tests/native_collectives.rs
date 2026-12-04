@@ -1276,13 +1276,13 @@ fn errors_raised(comm: &SimpleCommunicator) {
             Box::new(|| unsafe { ffi::MPI_Send(ptr::null(), 1, int_type, 0, 0, raw) }),
         ),
     ];
-    // The first four are required to fail on every lane; the last two are reported only.
-    for (index, (what, expected, call)) in cases.iter().enumerate() {
+    // A rejected call must return the accessor's class. A call the library does not reject
+    // (no parameter checking) is reported and skipped, not failed.
+    for (what, expected, call) in &cases {
         let rc = call();
         if rc == ffi::RSMPI_SUCCESS() {
-            assert!(index >= 4, "{what} must fail");
             println!(
-                "rank {}: {what}: not rejected by this library (rc 0)",
+                "rank {}: errors_raised: {what}: NOT EXERCISED: not rejected by this library",
                 dup.rank()
             );
             continue;
@@ -1292,14 +1292,7 @@ fn errors_raised(comm: &SimpleCommunicator) {
             unsafe { ffi::MPI_Error_class(rc, &mut class) },
             "MPI_Error_class",
         );
-        if index < 4 {
-            assert_eq!(class, *expected, "{what}: class of rc {rc}");
-        } else if class != *expected {
-            println!(
-                "rank {}: {what}: class {class}, expected {expected}",
-                dup.rank()
-            );
-        }
+        assert_eq!(class, *expected, "{what}: class of rc {rc}");
     }
 
     // The communicator still works after the failed calls.
@@ -1315,11 +1308,10 @@ fn attribute_keys(comm: &SimpleCommunicator) {
     let proc_null = ffi::RSMPI_PROC_NULL();
     let rank_like = |v: Count| (0..size).contains(&v) || v == any_source || v == proc_null;
 
-    // The standard lets a library leave `MPI_WTIME_IS_GLOBAL` unset when clocks differ.
-    match world_int_attribute(ffi::RSMPI_WTIME_IS_GLOBAL()) {
-        Some(v) => assert!(v == 0 || v == 1, "MPI_WTIME_IS_GLOBAL = {v}"),
-        None => println!("rank {}: MPI_WTIME_IS_GLOBAL is not set", comm.rank()),
-    }
+    // Standard allows leaving it unset; both CI libraries set it, so it is required here.
+    let wtime = world_int_attribute(ffi::RSMPI_WTIME_IS_GLOBAL())
+        .expect("MPI_WTIME_IS_GLOBAL is set by every library on the CI lanes");
+    assert!(wtime == 0 || wtime == 1, "MPI_WTIME_IS_GLOBAL = {wtime}");
     let io = world_int_attribute(ffi::RSMPI_IO()).expect("MPI_IO is always set");
     assert!(rank_like(io), "MPI_IO = {io}");
     let host = world_int_attribute(ffi::RSMPI_HOST()).expect("MPI_HOST is always set");
@@ -1340,33 +1332,19 @@ fn attribute_keys(comm: &SimpleCommunicator) {
 
 /// `MPI_Type_match_size` returns a datatype of the requested size for each type class.
 fn type_match_size(comm: &SimpleCommunicator) {
-    // (class name, class, size, required): other sizes depend on the library's Fortran types.
+    // (class name, class, size)
     let cases = [
-        ("INTEGER", ffi::RSMPI_TYPECLASS_INTEGER(), 4, true),
-        ("INTEGER", ffi::RSMPI_TYPECLASS_INTEGER(), 8, true),
-        ("REAL", ffi::RSMPI_TYPECLASS_REAL(), 4, true),
-        ("REAL", ffi::RSMPI_TYPECLASS_REAL(), 8, true),
-        ("COMPLEX", ffi::RSMPI_TYPECLASS_COMPLEX(), 8, false),
-        ("COMPLEX", ffi::RSMPI_TYPECLASS_COMPLEX(), 16, false),
+        ("INTEGER", ffi::RSMPI_TYPECLASS_INTEGER(), 4),
+        ("INTEGER", ffi::RSMPI_TYPECLASS_INTEGER(), 8),
+        ("REAL", ffi::RSMPI_TYPECLASS_REAL(), 4),
+        ("REAL", ffi::RSMPI_TYPECLASS_REAL(), 8),
+        ("COMPLEX", ffi::RSMPI_TYPECLASS_COMPLEX(), 8),
+        ("COMPLEX", ffi::RSMPI_TYPECLASS_COMPLEX(), 16),
     ];
-    for (name, class, size, required) in cases {
+    for (name, class, size) in cases {
         let mut datatype = ffi::RSMPI_DATATYPE_NULL();
         let rc = unsafe { ffi::MPI_Type_match_size(class, size, &mut datatype) };
-        if rc != ffi::RSMPI_SUCCESS() {
-            assert!(
-                !required,
-                "MPI_Type_match_size({name}, {size}) returned {rc}"
-            );
-            assert_eq!(
-                datatype,
-                ffi::RSMPI_DATATYPE_NULL(),
-                "a failed match leaves the output alone"
-            );
-            if comm.rank() == 0 {
-                println!("MPI_Type_match_size({name}, {size}): not provided (rc {rc})");
-            }
-            continue;
-        }
+        check(rc, &format!("MPI_Type_match_size({name}, {size})"));
         assert_ne!(
             datatype,
             ffi::RSMPI_DATATYPE_NULL(),
