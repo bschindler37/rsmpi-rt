@@ -16,8 +16,12 @@ library=$(sed -n 's/.*MPI library: \(.*\) ([a-z-]*), [0-9]* ranks.*/\1/p' "${log
 # The only skip is the scenario's dedicated marker: one line that is exactly the text below,
 # printed by tests/native_collectives.rs when no MPI library can be found. It is accepted only
 # when no library record was parsed and no family is expected (RSMPI_NATIVE_EXPECT_FAMILY unset
-# or empty: CI sets it, and there a missing library must fail). Keep in sync with SKIP_MARKER.
-skip_marker='NATIVE-SCENARIOS-SKIPPED: no MPI library found'
+# or empty: CI sets it, and there a missing library must fail). The text is read from `SKIP_MARKER` there.
+skip_marker=$(sed -n 's/^const SKIP_MARKER: &str = "\(.*\)";$/\1/p' tests/native_collectives.rs)
+if [ -z "${skip_marker}" ]; then
+  echo "symbol guard: could not read SKIP_MARKER from tests/native_collectives.rs" >&2
+  exit 1
+fi
 if [ -z "${library}" ] &&
   [ -z "${RSMPI_NATIVE_EXPECT_FAMILY:-}" ] &&
   grep -qxF "${skip_marker}" "${log}"; then

@@ -78,44 +78,56 @@ fail() {
   cat "${log}" >&2
   exit 1
 }
+# The marker text is read from the Rust source, the single place that defines it. An empty read
+# would make the skip match every empty line, so it fails the script.
+abort_skip_marker=$(sed -n 's/^const SKIP_MARKER: &str = "\(.*\)";$/\1/p' tests/native_abort.rs)
+if [ -z "${abort_skip_marker}" ]; then
+  echo "could not read SKIP_MARKER from tests/native_abort.rs" >&2
+  exit 1
+fi
 # The only skip: the scenario's dedicated marker line, matched exactly (tests/native_abort.rs
 # `SKIP_MARKER`), with no `MPI library:` record in the log and no family expected.
 skipped() {
   [ -z "${RSMPI_NATIVE_EXPECT_FAMILY:-}" ] &&
     ! grep -aq '^MPI library: ' "${log}" &&
-    grep -aqxF 'NATIVE-ABORT-SKIPPED: no MPI library found' "${log}"
+    grep -aqxF "${abort_skip_marker}" "${log}"
 }
 
-# host: the library is loaded before the backend looks; MPI_Abort must be refused and the job
-# must go on. Every rank exits 0 and reports it.
-echo "--- ${MPIEXEC} -n 2 native_abort host"
-rc=0
-"${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${abort_binary}" host >"${log}" 2>&1 || rc=$?
-cat "${log}"
-if skipped; then
-  echo "no MPI library found; skipping the abort scenarios"
-  exit 0
-fi
-[ "${rc}" -eq 0 ] || fail "host mode exited ${rc}, expected 0"
-[ "$(grep -ac ': MPI_Abort refused, collectives after it ok$' "${log}")" -eq 2 ] ||
-  fail "host mode: both ranks must report the refusal and the later collectives"
+# A skip ends only this function (`return 0`), never the script, so a section added after it
+# still runs.
+run_abort_scenarios() {
+  # host: the library is loaded before the backend looks; MPI_Abort must be refused and the job
+  # must go on. Every rank exits 0 and reports it.
+  echo "--- ${MPIEXEC} -n 2 native_abort host"
+  rc=0
+  "${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${abort_binary}" host >"${log}" 2>&1 || rc=$?
+  cat "${log}"
+  if skipped; then
+    echo "no MPI library found; skipping the abort scenarios"
+    return 0
+  fi
+  [ "${rc}" -eq 0 ] || fail "host mode exited ${rc}, expected 0"
+  [ "$(grep -ac ': MPI_Abort refused, collectives after it ok$' "${log}")" -eq 2 ] ||
+    fail "host mode: both ranks must report the refusal and the later collectives"
 
-# standalone: the call is real. The job must be torn down by the launcher's own abort report,
-# not by a panic or a crash, and no rank may get past the call.
-echo "--- ${MPIEXEC} -n 2 native_abort standalone"
-rc=0
-"${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${abort_binary}" standalone >"${log}" 2>&1 || rc=$?
-cat "${log}"
-[ "${rc}" -ne 0 ] || fail "standalone mode exited 0: MPI_Abort did not stop the job"
-[ "${rc}" -ne 124 ] || fail "standalone mode timed out: MPI_Abort did not stop the job"
-grep -aq '^rank 0: about to abort with errorcode 7$' "${log}" ||
-  fail "standalone mode: rank 0 never reached the call"
-! grep -aq 'survived' "${log}" || fail "standalone mode: a rank survived MPI_Abort"
-! grep -aEq 'panicked|UnsupportedMpiCall' "${log}" ||
-  fail "standalone mode: a panic, not the launcher, ended the job"
-# The launcher's abort report, not our own marker line, must name MPI_Abort and the code.
-grep -av '^rank 0: about to abort' "${log}" | grep -aqi 'mpi_abort' ||
-  fail "standalone mode: no launcher abort report naming MPI_Abort"
-grep -av '^rank 0: about to abort' "${log}" | grep -aEqi '(errorcode:? |MPI_COMM_WORLD, )7\b' ||
-  fail "standalone mode: the launcher's abort report does not show errorcode 7"
-echo "native abort scenarios passed (host refused, standalone aborted)"
+  # standalone: the call is real. The job must be torn down by the launcher's own abort report,
+  # not by a panic or a crash, and no rank may get past the call.
+  echo "--- ${MPIEXEC} -n 2 native_abort standalone"
+  rc=0
+  "${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${abort_binary}" standalone >"${log}" 2>&1 || rc=$?
+  cat "${log}"
+  [ "${rc}" -ne 0 ] || fail "standalone mode exited 0: MPI_Abort did not stop the job"
+  [ "${rc}" -ne 124 ] || fail "standalone mode timed out: MPI_Abort did not stop the job"
+  grep -aq '^rank 0: about to abort with errorcode 7$' "${log}" ||
+    fail "standalone mode: rank 0 never reached the call"
+  ! grep -aq 'survived' "${log}" || fail "standalone mode: a rank survived MPI_Abort"
+  ! grep -aEq 'panicked|UnsupportedMpiCall' "${log}" ||
+    fail "standalone mode: a panic, not the launcher, ended the job"
+  # The launcher's abort report, not our own marker line, must name MPI_Abort and the code.
+  grep -av '^rank 0: about to abort' "${log}" | grep -aqi 'mpi_abort' ||
+    fail "standalone mode: no launcher abort report naming MPI_Abort"
+  grep -av '^rank 0: about to abort' "${log}" | grep -aEqi '(errorcode:? |MPI_COMM_WORLD, )7\b' ||
+    fail "standalone mode: the launcher's abort report does not show errorcode 7"
+  echo "native abort scenarios passed (host refused, standalone aborted)"
+}
+run_abort_scenarios

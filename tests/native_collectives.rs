@@ -508,7 +508,8 @@ fn generated_thunks(comm: &SimpleCommunicator) {
 ///
 /// The scenario works on a communicator of its own, freed on return, so no other scenario ever
 /// sees a non-fatal handler. A probe with an invalid tag fails with `MPI_ERR_TAG` on the
-/// communicator; the safe call then returns `None` (its `flag` reads as zero). This shows the
+/// communicator; the safe call then returns `None` (its `flag` reads as zero). An MPI build without
+/// parameter checking accepts the tag: the scenario then says so and skips the safe call. This shows the
 /// error path is reached and its result is defined; it cannot observe the old uninitialized read.
 fn errors_return(comm: &SimpleCommunicator) {
     const INVALID_TAG: i32 = -5;
@@ -518,7 +519,9 @@ fn errors_return(comm: &SimpleCommunicator) {
         "MPI_Comm_set_errhandler",
     );
 
-    // The raw call must fail, otherwise the safe call below proves nothing.
+    // Whether the raw call fails depends on the build: it does with MPI parameter checking (the
+    // distribution packages CI uses), not without it. Without a failing raw call the safe call
+    // below would not reach the error path, and it must not be given the invalid input then.
     let (mut flag, mut status): (Count, std::mem::MaybeUninit<ffi::MPI_Status>) =
         (-1, std::mem::MaybeUninit::zeroed());
     let rc = unsafe {
@@ -530,19 +533,21 @@ fn errors_return(comm: &SimpleCommunicator) {
             status.as_mut_ptr(),
         )
     };
-    assert_ne!(
-        rc,
-        ffi::RSMPI_SUCCESS(),
-        "probe with an invalid tag must fail"
-    );
-
-    // The same failing call through the safe API: a defined `None`, not an uninitialized read.
-    assert!(
-        dup.any_process()
-            .immediate_probe_with_tag(INVALID_TAG)
-            .is_none(),
-        "failed probe reports no message"
-    );
+    if rc == ffi::RSMPI_SUCCESS() {
+        println!(
+            "rank {}: errors_return: NOT EXERCISED: the raw MPI_Iprobe with an invalid tag \
+             succeeded, so this MPI build does not check parameters; the safe call was not made",
+            comm.rank()
+        );
+    } else {
+        // The same failing call through the safe API: a defined `None`, not an uninitialized read.
+        assert!(
+            dup.any_process()
+                .immediate_probe_with_tag(INVALID_TAG)
+                .is_none(),
+            "failed probe reports no message"
+        );
+    }
 
     // The communicator still works after the failed calls.
     let mut sum = 0i32;
