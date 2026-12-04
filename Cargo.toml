@@ -58,11 +58,17 @@ build-probe-mpi = { path = "build-probe-mpi", version = "0.1.6", optional = true
 
 [dev-dependencies]
 memoffset = "0.9" # used by complex_datatype, which does not use "derive" feature
+libc = "0.2" # native_abort loads the MPI library itself, as a host would
 
 # The following tests depend on specific features
 
 [[test]]
 name = "native_collectives"
+harness = false
+required-features = ["mpi-native-sys-backend"]
+
+[[test]]
+name = "native_abort"
 harness = false
 required-features = ["mpi-native-sys-backend"]
 

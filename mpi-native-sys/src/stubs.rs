@@ -25,10 +25,6 @@ pub unsafe fn MPIX_Query_ze_support() -> c_int {
     crate::stub("MPIX_Query_ze_support")
 }
 
-pub unsafe fn MPI_Abort(comm: MPI_Comm, errorcode: c_int) -> c_int {
-    crate::stub("MPI_Abort")
-}
-
 pub unsafe fn MPI_Alltoallw(
     sendbuf: *const c_void,
     sendcounts: *const c_int,

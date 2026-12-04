@@ -24,7 +24,6 @@ WIDTH = {"MPI_Aint", "MPI_Count", "MPI_Offset", "MPI_Fint"}
 
 # Candidates only; the maintainer decides.
 REFUSE = {
-    "MPI_Abort": "terminates the whole job; host-owned MPI",
     "MPI_Init": "host owns MPI; MPI_Init_thread is carried",
     "MPI_Pcontrol": "variadic profiling hook; cannot be forwarded through a fixed thunk",
     "MPI_Attr_get": "removed MPI-1 name",

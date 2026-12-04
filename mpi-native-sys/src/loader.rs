@@ -31,6 +31,10 @@ pub struct Loaded {
     handle: usize,
     /// The family's constants.
     pub consts: Consts,
+    /// The library was already in the process when it was first looked up, so a host owns
+    /// MPI. `false` only when [`standalone`] loaded it itself. Crate-internal: see
+    /// [`host_owned`].
+    host_owned: bool,
 }
 
 impl Loaded {
@@ -229,6 +233,7 @@ mod linux {
             version: cand.version.clone().unwrap_or_default(),
             handle,
             consts,
+            host_owned: true,
         })
     }
 }
@@ -278,10 +283,22 @@ pub fn default_sonames() -> &'static [&'static str] {
 /// Standalone path: [`library`], and if nothing is loaded, load `MPI_NATIVE_LIB` or a
 /// default soname and detect again. For a Rust program that calls `mpi::initialize()`
 /// itself. `MPI_RT_LIB` is not read.
+///
+/// Whether the library was found or loaded here is recorded in the cached [`Loaded`], decided
+/// under the detection lock together with the `dlopen`, so no thread can see a library this
+/// function loaded as host-owned (see [`host_owned`]).
 pub fn standalone() -> Result<&'static Loaded, LoadError> {
-    match library() {
+    if let Some(l) = LIBRARY.get() {
+        return Ok(l);
+    }
+    let _guard = DETECT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = LIBRARY.get() {
+        return Ok(l);
+    }
+    match detect_in_process() {
+        Ok(loaded) => return Ok(LIBRARY.get_or_init(|| loaded)),
         Err(LoadError::NoMpiInProcess) => {}
-        other => return other,
+        Err(e) => return Err(e),
     }
     let names: Vec<String> = match std::env::var("MPI_NATIVE_LIB") {
         Ok(p) if !p.is_empty() => vec![p],
@@ -308,7 +325,16 @@ pub fn standalone() -> Result<&'static Loaded, LoadError> {
     if !loaded_any {
         return Err(LoadError::NotFound { tried: names });
     }
-    library()
+    let mut loaded = detect_in_process()?;
+    loaded.host_owned = false;
+    Ok(LIBRARY.get_or_init(|| loaded))
+}
+
+/// Whether a host owns MPI: the library was already in the process at the first lookup, so
+/// [`standalone`] did not load it. Crate-internal on purpose; it decides which calls refuse
+/// (`MPI_Abort`). It says nothing about who called `MPI_Init`.
+pub(crate) fn host_owned() -> bool {
+    loaded().host_owned
 }
 
 /// The library for the thunks: standalone detection, panicking with the error text if it
