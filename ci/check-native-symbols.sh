@@ -67,18 +67,28 @@ for source in ${sources}; do
 done
 sed 's/thunk!(//' "${tmp}/raw" | sort -u >"${tmp}/thunks"
 
-# Hand-written functions: every `resolve(lib, ...)` call, whitespace collapsed first.
+# Hand-written functions: every `resolve(<anything>, ...)` call whatever its first argument is
+# called, whitespace collapsed first; only the definition `fn resolve(...)` is excluded.
+# Each step writes a file, so a failing grep is not hidden by the last command of a pipe.
 : >"${tmp}/calls"
 for source in ${sources}; do
+  tr -s ' \t\n' ' ' <"${source}" >"${tmp}/flat"
   status=0
-  tr -s ' \t\n' ' ' <"${source}" | grep -o 'resolve( *lib *,[^)]*)' | tr -d ' ' | sed 's/,)$/)/' >>"${tmp}/calls" || status=$?
+  grep -o '\(fn \)\{0,1\}resolve([^)]*)' "${tmp}/flat" >"${tmp}/found" || status=$?
   if [ "${status}" -gt 1 ]; then
     echo "symbol guard: grep failed on ${source}" >&2
     exit 1
   fi
+  status=0
+  grep -v '^fn ' "${tmp}/found" >"${tmp}/found2" || status=$?
+  if [ "${status}" -gt 1 ]; then
+    echo "symbol guard: grep failed on ${source}" >&2
+    exit 1
+  fi
+  tr -d ' ' <"${tmp}/found2" | sed 's/,)$/)/' >>"${tmp}/calls"
 done
 status=0
-grep -vE '^resolve\(lib,("[A-Za-z0-9_]+"|csym)\)$' "${tmp}/calls" >"${tmp}/unreadable" || status=$?
+grep -vE '^resolve\([A-Za-z_][A-Za-z0-9_]*,("[A-Za-z0-9_]+"|csym)\)$' "${tmp}/calls" >"${tmp}/unreadable" || status=$?
 if [ "${status}" -gt 1 ]; then
   echo "symbol guard: grep failed on the resolve calls" >&2
   exit 1
@@ -88,7 +98,7 @@ if [ -s "${tmp}/unreadable" ]; then
   cat "${tmp}/unreadable" >&2
   exit 1
 fi
-sed -n 's/^resolve(lib,"\([A-Za-z0-9_]*\)")$/\1/p' "${tmp}/calls" | sort -u >"${tmp}/handwritten"
+sed -n 's/^resolve([A-Za-z_][A-Za-z0-9_]*,"\([A-Za-z0-9_]*\)")$/\1/p' "${tmp}/calls" | sort -u >"${tmp}/handwritten"
 sort -u "${tmp}/thunks" "${tmp}/handwritten" >"${tmp}/carried"
 if [ ! -s "${tmp}/carried" ] || [ ! -s "${tmp}/exports" ]; then
   echo "symbol guard: empty thunk list or empty export list; nothing was checked" >&2
