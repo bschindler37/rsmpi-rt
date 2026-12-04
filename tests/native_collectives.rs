@@ -19,7 +19,13 @@
 //! matrix leg so a leg cannot silently exercise another MPI. Scenarios are selected by
 //! name through the command-line arguments or `RSMPI_NATIVE_SCENARIOS` (comma-separated);
 //! by default all run. A scenario that reaches a stub is reported as `STUB` and fails the
-//! run, so the list doubles as the record of what is still missing.
+//! run. The run reports only the first failing scenario (see below); to see every scenario that
+//! still hits a stub, run them one by one by name (the arguments or `RSMPI_NATIVE_SCENARIOS`).
+//!
+//! A scenario that panics on one rank (a failed assertion or a stub) may leave its peers
+//! waiting in a collective that rank will never enter. The rank therefore reports the failure
+//! and exits nonzero at once, without `MPI_Finalize`, and the launcher tears the job down. The
+//! run stops at the first failing scenario; it never hangs.
 
 use std::{
     mem::ManuallyDrop,
@@ -38,6 +44,10 @@ use mpi::{
 };
 
 type Scenario = fn(&SimpleCommunicator);
+
+/// The one line a standalone run without any MPI library prints to report a skip.
+/// `ci/check-native-symbols.sh` accepts a skip only on an exact match of this line.
+const SKIP_MARKER: &str = "NATIVE-SCENARIOS-SKIPPED: no MPI library found";
 
 const SCENARIOS: &[(&str, Scenario)] = &[
     ("all_reduce_i32", all_reduce_i32),
@@ -60,7 +70,8 @@ fn main() {
     let library = match ffi::loader::standalone() {
         Ok(library) => library,
         Err(error) if error.is_not_found() && expected_family.is_none() => {
-            println!("no MPI library found ({error}); skipping the native collective scenarios");
+            println!("no MPI library found ({error})");
+            println!("{SKIP_MARKER}");
             return;
         }
         Err(error) => panic!("{error}"),
@@ -111,7 +122,6 @@ fn main() {
 
     // Silence the default hook for the expected stub panics; other panics are printed below.
     std::panic::set_hook(Box::new(|_| {}));
-    let mut failed = Vec::new();
     for (name, scenario) in SCENARIOS {
         if !selected.iter().any(|s| s == name) {
             continue;
@@ -127,10 +137,15 @@ fn main() {
                 }
             }
         };
-        if outcome != "ok" {
-            failed.push(*name);
-        }
         println!("rank {rank}: {name}: {outcome}");
+        if outcome != "ok" {
+            // A scenario that panicked may have skipped collectives its peers are about to
+            // enter (or are blocked in), so this rank cannot rejoin them: any later barrier
+            // or collective would deadlock the job. Report and leave without `MPI_Finalize`;
+            // the launcher then terminates the other ranks and exits nonzero.
+            eprintln!("rank {rank}: scenario {name} did not complete; terminating the run");
+            std::process::exit(1);
+        }
     }
     let _ = std::panic::take_hook();
     comm.barrier();
@@ -140,8 +155,8 @@ fn main() {
         check(ffi::MPI_Comm_free(&mut raw), "MPI_Comm_free");
         check(ffi::MPI_Finalize(), "MPI_Finalize");
     }
-    if !failed.is_empty() || stub_hits != 0 {
-        eprintln!("rank {rank}: failed {failed:?}, stub hits {stub_hits}");
+    if stub_hits != 0 {
+        eprintln!("rank {rank}: stub hits {stub_hits}");
         std::process::exit(1);
     }
     println!("rank {rank}: all scenarios passed, zero stub hits");

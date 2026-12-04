@@ -4,8 +4,8 @@
 # would fail at its first call. Usage: ci/check-native-symbols.sh <scenario-output-log>
 #
 # It cannot pass while checking nothing: a reported library whose path cannot be parsed, a
-# failing `nm`, or an empty thunk list all fail. The only skip is the scenario's explicit
-# "no MPI library found" report (a standalone run on a host without MPI).
+# failing `nm`, or an empty thunk list all fail. The only skip is the scenario's dedicated
+# skip marker (a standalone run on a host without MPI, with no family expected).
 set -euo pipefail
 
 log=${1:?usage: check-native-symbols.sh <scenario-output-log>}
@@ -13,11 +13,14 @@ sources=${NATIVE_THUNK_SOURCES:-"mpi-native-sys/src/functions.rs mpi-native-sys/
 
 library=$(sed -n 's/.*MPI library: \(.*\) ([a-z-]*), [0-9]* ranks.*/\1/p' "${log}" | head -n 1)
 
-# The only skip is the scenario's own standalone report, whose text is the complete (two-line)
-# message printed by tests/native_collectives.rs. A library record always wins over it.
+# The only skip is the scenario's dedicated marker: one line that is exactly the text below,
+# printed by tests/native_collectives.rs when no MPI library can be found. It is accepted only
+# when no library record was parsed and no family is expected (RSMPI_NATIVE_EXPECT_FAMILY unset
+# or empty: CI sets it, and there a missing library must fail). Keep in sync with SKIP_MARKER.
+skip_marker='NATIVE-SCENARIOS-SKIPPED: no MPI library found'
 if [ -z "${library}" ] &&
-  grep -q '^no MPI library found (' "${log}" &&
-  grep -q '); skipping the native collective scenarios$' "${log}"; then
+  [ -z "${RSMPI_NATIVE_EXPECT_FAMILY:-}" ] &&
+  grep -qxF "${skip_marker}" "${log}"; then
   echo "scenarios reported no MPI library; skipping the symbol guard"
   exit 0
 fi
