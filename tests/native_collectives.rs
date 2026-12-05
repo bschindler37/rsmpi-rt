@@ -1503,43 +1503,44 @@ fn combiner_named(_comm: &SimpleCommunicator) {
 }
 
 /// A failing `MPI_Type_match_size` (an invalid type class) must not write its output. The call
-/// has no communicator, so its error goes to the handler of `MPI_COMM_WORLD`: that is set to
-/// `MPI_ERRORS_RETURN` for the call and restored afterwards. A library that does not reject the
-/// type class is reported and skipped; MPICH aborts the job on it, so it is not attempted there.
+/// has no communicator, so its error goes to the handler of `MPI_COMM_WORLD` or `MPI_COMM_SELF`:
+/// both are set to `MPI_ERRORS_RETURN` for the call and restored afterwards. A library that does
+/// not reject the type class is reported and skipped.
 fn failed_match_leaves_the_output_alone(comm: &SimpleCommunicator) {
     const INVALID_CLASS: Count = 9999;
-    // MPICH raises this error through a process-level handler that the user cannot change
-    // (the communicator handlers are not consulted), and it aborts the job. Not attempted there.
-    let family = ffi::loader::standalone().map(|l| l.family.name());
-    if family == Ok("mpich-abi") {
-        println!(
-            "rank {}: type_match_size: failed match: NOT EXERCISED: MPICH aborts on an invalid type class whatever the handler of MPI_COMM_WORLD",
-            comm.rank()
-        );
-        return;
-    }
-    let world = ffi::RSMPI_COMM_WORLD();
-    let mut previous: ffi::MPI_Errhandler = 0;
-    check(
-        unsafe { ffi::MPI_Comm_get_errhandler(world, &mut previous) },
-        "MPI_Comm_get_errhandler",
-    );
-    check(
-        unsafe { ffi::MPI_Comm_set_errhandler(world, ffi::RSMPI_ERRORS_RETURN()) },
-        "MPI_Comm_set_errhandler",
-    );
+    // An error that belongs to no communicator is reported through the handler of
+    // MPI_COMM_WORLD or MPI_COMM_SELF, depending on the library (MPI 4.x: MPI_COMM_SELF).
+    // Set MPI_ERRORS_RETURN on both and restore what was found afterwards.
+    let saved: Vec<(ffi::MPI_Comm, ffi::MPI_Errhandler)> =
+        [ffi::RSMPI_COMM_WORLD(), ffi::RSMPI_COMM_SELF()]
+            .into_iter()
+            .map(|c| {
+                let mut handler: ffi::MPI_Errhandler = 0;
+                check(
+                    unsafe { ffi::MPI_Comm_get_errhandler(c, &mut handler) },
+                    "MPI_Comm_get_errhandler",
+                );
+                check(
+                    unsafe { ffi::MPI_Comm_set_errhandler(c, ffi::RSMPI_ERRORS_RETURN()) },
+                    "MPI_Comm_set_errhandler",
+                );
+                (c, handler)
+            })
+            .collect();
     // A recognisable value that is not a datatype handle of any family.
     let sentinel = ffi::RSMPI_DATATYPE_NULL();
     let mut datatype = sentinel;
     let rc = unsafe { ffi::MPI_Type_match_size(INVALID_CLASS, 4, &mut datatype) };
-    check(
-        unsafe { ffi::MPI_Comm_set_errhandler(world, previous) },
-        "MPI_Comm_set_errhandler (restore)",
-    );
-    check(
-        unsafe { ffi::MPI_Errhandler_free(&mut previous) },
-        "MPI_Errhandler_free",
-    );
+    for (c, mut handler) in saved {
+        check(
+            unsafe { ffi::MPI_Comm_set_errhandler(c, handler) },
+            "MPI_Comm_set_errhandler (restore)",
+        );
+        check(
+            unsafe { ffi::MPI_Errhandler_free(&mut handler) },
+            "MPI_Errhandler_free",
+        );
+    }
     if rc == ffi::RSMPI_SUCCESS() {
         println!(
             "rank {}: type_match_size: failed match: NOT EXERCISED: an invalid type class was not rejected by this library",
