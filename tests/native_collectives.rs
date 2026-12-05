@@ -1437,30 +1437,36 @@ fn type_match_size(comm: &SimpleCommunicator) {
             "MPI_Type_size",
         );
         assert_eq!(bytes, size, "{name} {size}: size of the matched type");
-        if comm.rank() == 0 {
-            let named = [
-                ("INTEGER", ffi::RSMPI_INTEGER()),
+        // The libraries return Fortran datatypes. For the 8- and 16-byte cases MPICH and Open MPI
+        // agree on the exact one; for the 4-byte INTEGER and REAL and the 8-byte COMPLEX MPICH
+        // returns the sized type (`MPI_INTEGER4`, ...) and Open MPI the default one (`MPI_INTEGER`,
+        // ...), which has the same size.
+        let allowed: &[(&str, ffi::MPI_Datatype)] = match (name, size) {
+            ("INTEGER", 4) => &[
                 ("INTEGER4", ffi::RSMPI_INTEGER4()),
-                ("INTEGER8", ffi::RSMPI_INTEGER8()),
-                ("REAL", ffi::RSMPI_REAL()),
-                ("REAL4", ffi::RSMPI_REAL4()),
-                ("REAL8", ffi::RSMPI_REAL8()),
-                ("DOUBLE_PRECISION", ffi::RSMPI_DOUBLE_PRECISION()),
-                ("COMPLEX", ffi::RSMPI_COMPLEX()),
+                ("INTEGER", ffi::RSMPI_INTEGER()),
+            ],
+            ("INTEGER", 8) => &[("INTEGER8", ffi::RSMPI_INTEGER8())],
+            ("REAL", 4) => &[("REAL4", ffi::RSMPI_REAL4()), ("REAL", ffi::RSMPI_REAL())],
+            ("REAL", 8) => &[("REAL8", ffi::RSMPI_REAL8())],
+            ("COMPLEX", 8) => &[
                 ("COMPLEX8", ffi::RSMPI_COMPLEX8()),
-                ("COMPLEX16", ffi::RSMPI_COMPLEX16()),
-                ("DOUBLE_COMPLEX", ffi::RSMPI_DOUBLE_COMPLEX()),
-                ("INT32_T", ffi::RSMPI_INT32_T()),
-                ("INT64_T", ffi::RSMPI_INT64_T()),
-                ("FLOAT", ffi::RSMPI_FLOAT()),
-                ("DOUBLE", ffi::RSMPI_DOUBLE()),
-            ];
-            let same: Vec<&str> = named
-                .iter()
-                .filter(|(_, h)| *h == datatype)
-                .map(|(n, _)| *n)
-                .collect();
-            println!("MPI_Type_match_size({name}, {size}): size {bytes}; equals {same:?}");
+                ("COMPLEX", ffi::RSMPI_COMPLEX()),
+            ],
+            ("COMPLEX", 16) => &[("COMPLEX16", ffi::RSMPI_COMPLEX16())],
+            _ => unreachable!("every case is listed"),
+        };
+        let matched = allowed.iter().find(|(_, h)| *h == datatype);
+        assert!(
+            matched.is_some(),
+            "{name} {size}: handle {datatype:#x} is none of {:?}",
+            allowed.iter().map(|(n, _)| *n).collect::<Vec<_>>()
+        );
+        if comm.rank() == 0 {
+            println!(
+                "MPI_Type_match_size({name}, {size}): size {bytes}; is MPI_{}",
+                matched.map_or("?", |(n, _)| *n)
+            );
         }
     }
 }
