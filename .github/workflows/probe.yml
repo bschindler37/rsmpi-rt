@@ -1,0 +1,80 @@
+name: probe mpich without fortran
+# Throwaway probe, never a PR (tensor4all/rsmpi-rt#17): the native scenarios against an MPICH
+# built from source with --disable-fortran, on main and on #20's head.
+on:
+  push:
+    branches: [probe-mpich-nofortran]
+jobs:
+  probe:
+    name: probe (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [main, pr20]
+    env:
+      MPICH_VERSION: 4.3.2
+      PREFIX: /opt/mpich-nofortran
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Merge #20's head
+        if: matrix.target == 'pr20'
+        run: |
+          git config user.email probe@example.invalid
+          git config user.name probe
+          git fetch https://github.com/tensor4all/rsmpi-rt.git pull/20/head
+          git merge --no-edit FETCH_HEAD
+          echo "RUSTFLAGS=--cfg pr20" >> "$GITHUB_ENV"
+          git log --oneline -3
+      - name: Cache MPICH
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PREFIX }}
+          key: mpich-${{ env.MPICH_VERSION }}-nofortran-ch3-v1
+      - name: Build MPICH without Fortran
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y build-essential
+          mkdir -p "$RUNNER_TEMP/src" && cd "$RUNNER_TEMP/src"
+          curl -fsSLO https://www.mpich.org/static/downloads/${MPICH_VERSION}/mpich-${MPICH_VERSION}.tar.gz
+          tar xzf mpich-${MPICH_VERSION}.tar.gz
+          cd mpich-${MPICH_VERSION}
+          ./configure --prefix="$PREFIX" --disable-fortran --with-device=ch3:nemesis --disable-doc > configure.log 2>&1 || { tail -50 configure.log; exit 1; }
+          make -j"$(nproc)" > make.log 2>&1 || { tail -50 make.log; exit 1; }
+          sudo make install > install.log 2>&1
+          sudo chown -R "$USER" "$PREFIX"
+      - name: What was built
+        run: |
+          export PATH="$PREFIX/bin:$PATH"
+          mpichversion
+          ls -l "$PREFIX"/lib/libmpi.so*
+          echo "Fortran compilers in the build: F77=$(mpichversion | sed -n 's/^MPICH F77: *//p') FC=$(mpichversion | sed -n 's/^MPICH FC: *//p')"
+          grep -c -i "fortran" "$PREFIX/include/mpi.h" || true
+      - name: Build the native test binaries
+        run: |
+          cargo test --no-default-features --features mpi-native-sys-backend --test native_collectives --test probe_fortran_types --no-run 2>&1 | tail -3
+      - name: Native scenarios (ci/run-native-scenarios.sh)
+        continue-on-error: true
+        env:
+          RSMPI_NATIVE_EXPECT_FAMILY: mpich-abi
+        run: |
+          export PATH="$PREFIX/bin:$PATH" MPI_NATIVE_LIB="$PREFIX/lib/libmpi.so.12"
+          ci/run-native-scenarios.sh 2>&1 | grep -av '^\s*\(Compiling\|Downloaded\|Downloading\)' | tail -60
+          exit "${PIPESTATUS[0]}"
+      - name: Probe binaries
+        continue-on-error: true
+        run: |
+          export PATH="$PREFIX/bin:$PATH" MPI_NATIVE_LIB="$PREFIX/lib/libmpi.so.12"
+          bin=$(cargo test --no-default-features --features mpi-native-sys-backend --test probe_fortran_types --no-run --message-format=json | sed -n 's/.*"executable":"\([^"]*probe_fortran_types[^"]*\)".*/\1/p' | tail -1)
+          echo "probe binary: $bin"
+          for mode in fatal survey standalone check; do
+            echo "################ mode $mode"
+            if [ "$mode" = check ] && [ "${{ matrix.target }}" != pr20 ]; then echo "(not built on main)"; continue; fi
+            timeout 120 mpiexec -n 2 "$bin" $mode 2>&1 || echo "---- exit status $? ----"
+          done

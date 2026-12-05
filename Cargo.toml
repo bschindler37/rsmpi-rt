@@ -108,3 +108,8 @@ pre-release-replacements = [
 # https://doc.rust-lang.org/rustdoc/scraped-examples.html
 [package.metadata.docs.rs]
 cargo-args = ["-Zunstable-options", "-Zrustdoc-scrape-examples"]
+
+[[test]]
+name = "probe_fortran_types"
+harness = false
+required-features = ["mpi-native-sys-backend"]
