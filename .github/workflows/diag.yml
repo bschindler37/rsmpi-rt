@@ -19,10 +19,11 @@ jobs:
           cargo test --no-default-features --features mpi-native-sys-backend --test native_collectives --no-run > build.log 2>&1
           bin=$(grep -o 'target/debug/build/[^)]*' build.log | tail -1)
           echo "bin=$bin"
-          echo "== ldd libmpi"; ldd /lib/x86_64-linux-gnu/libmpi.so.12 | grep -iE "pmi|ucx|fabric"
-          echo "== apt-cache"; apt-cache policy prrte openpmix pmix-tools 2>&1 | grep -E "^[a-z]|Candidate" | head; apt-cache search prte | head
-          echo "== PMI vars"; strings /lib/x86_64-linux-gnu/libmpi.so.12 | grep -E "^MPIR_CVAR_(PMI|DEFAULT_THREAD)|PMIX_" | sort -u | head -20
-          echo "== hydra pmi_fd env"; mpiexec -n 2 ./h 2>&1 | head -3
-          echo "== MPIR_CVAR_PMI_VERSION"; for v in 1 2 x; do MPIR_CVAR_PMI_VERSION=$v mpiexec -n 2 ./h 2>&1 | head -2; done
-          echo "== mpiexec.hydra -launcher fork -pmi"; mpiexec.hydra -launcher fork -n 2 ./h 2>&1 | head -3
-          echo "== unset PMIX"; env | grep -i -E "pmix|slurm|ompi|OMPI|PRTE" | head
+          sudo apt-get install -y openmpi-bin
+          dpkg -l | grep -E "openmpi|libpmix|prte|libmpich" | awk '{print $2,$3}'
+          echo "== ompi mpirun on MPICH binary"
+          export OMPI_MCA_rmaps_base_oversubscribe=1 PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
+          ls /usr/bin | grep -E "mpirun|mpiexec|prte"
+          timeout 60 /usr/bin/mpirun.openmpi --allow-run-as-root --oversubscribe -n 2 ./h 2>&1 | head -6
+          echo "== rust under ompi mpirun, n=2 and 4, all scenarios (names only)"
+          for n in 2 4; do timeout 120 /usr/bin/mpirun.openmpi --allow-run-as-root --oversubscribe -n $n $bin 2>&1 | grep -E "MPI library|rank 0:|Abort|rror" | head -30; done
