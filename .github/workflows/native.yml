@@ -31,8 +31,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ${{ matrix.mpi_package }}
-      - name: Native scenarios
-        env:
-          # Fail if the loader resolves another family than this leg installed.
-          RSMPI_NATIVE_EXPECT_FAMILY: ${{ matrix.family }}
-        run: ci/run-native-scenarios.sh
+      - name: Probe MPI-IO (throwaway)
+        run: |
+          export OMPI_MCA_rmaps_base_oversubscribe=1
+          export PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
+          mpicc probe/probe_io1.c -o probe_io1
+          ldd probe_io1 | grep -i mpi || true
+          for n in 2 4; do
+            echo "=== n=$n"
+            mpiexec -n $n ./probe_io1 2>&1 | sort -s -k1,2
+          done
+          if [ "${{ matrix.family }}" = openmpi-abi ]; then
+            echo "=== io component (n=2)"
+            mpiexec -n 2 --mca io_base_verbose 100 ./probe_io1 2>&1 | grep -iE "io:|component|select|ompio|romio" | head -30
+          fi
