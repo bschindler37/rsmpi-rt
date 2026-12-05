@@ -1060,6 +1060,86 @@ fn all_reduce_logical_ops(comm: &SimpleCommunicator) {
                 "{what} {name}: result {got} is not 0 or 1"
             );
             assert_eq!(got == 1, expected, "{what} {name}");
+        }
+    }
+}
+
+/// A value and the index that came with it, as `MPI_DOUBLE_INT`, `MPI_FLOAT_INT`, ... lay out.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pair<V: Copy> {
+    value: V,
+    index: c_int,
+}
+
+/// `MAXLOC` and `MINLOC` of `Pair<V>` with the pair datatype `datatype`. `value(rank, set)`
+/// gives the values; the first set has a tie for the maximum at ranks 1 and 2 (4 ranks) and the
+/// second ties for both extremes (ranks 0 and 2, ranks 1 and 3). The index of a tie is the smaller one.
+fn check_maxloc_minloc<V>(
+    comm: &SimpleCommunicator,
+    what: &str,
+    datatype: ffi::MPI_Datatype,
+    value: impl Fn(i32, usize) -> V,
+) where
+    V: Copy + PartialOrd + std::fmt::Debug,
+{
+    for set in 0..2 {
+        let all: Vec<Pair<V>> = (0..comm.size())
+            .map(|r| Pair {
+                value: value(r, set),
+                index: 100 + r,
+            })
+            .collect();
+        let pick = |better: fn(&V, &V) -> bool| {
+            all.iter().copied().fold(all[0], |best, p| {
+                if better(&p.value, &best.value) {
+                    p
+                } else {
+                    best
+                }
+            })
+        };
+        let max = pick(|a, b| a > b);
+        let min = pick(|a, b| a < b);
+        assert_ne!(
+            max, min,
+            "{what} set {set}: inputs do not tell max from min"
+        );
+        let mine = all[comm.rank() as usize];
+        assert_eq!(
+            raw_all_reduce(comm, mine, datatype, ffi::RSMPI_MAXLOC()),
+            max,
+            "{what} set {set}: maxloc"
+        );
+        assert_eq!(
+            raw_all_reduce(comm, mine, datatype, ffi::RSMPI_MINLOC()),
+            min,
+            "{what} set {set}: minloc"
+        );
+    }
+}
+
+fn all_reduce_maxloc_minloc(comm: &SimpleCommunicator) {
+    // Set 0: 3, 9, 9, 1 (a tie for the maximum, the smaller rank wins; at 2 ranks 3, 9).
+    // Set 1: 2, 5, 2, 5 (ties for both extremes at 4 ranks; at 2 ranks 2, 5).
+    fn values(rank: i32, set: usize) -> i32 {
+        let table: [[i32; 4]; 2] = [[3, 9, 9, 1], [2, 5, 2, 5]];
+        table[set][rank as usize % 4]
+    }
+    check_maxloc_minloc(comm, "double_int", ffi::RSMPI_DOUBLE_INT(), |r, s| {
+        values(r, s) as f64 + 0.5
+    });
+    check_maxloc_minloc(comm, "float_int", ffi::RSMPI_FLOAT_INT(), |r, s| {
+        values(r, s) as f32 + 0.5
+    });
+    check_maxloc_minloc(comm, "long_int", ffi::RSMPI_LONG_INT(), |r, s| {
+        (values(r, s) as c_long) << 33
+    });
+    check_maxloc_minloc(comm, "short_int", ffi::RSMPI_SHORT_INT(), |r, s| {
+        values(r, s) as c_short * 1000
+    });
+    check_maxloc_minloc(comm, "2int", ffi::RSMPI_2INT(), |r, s| values(r, s) - 50);
+}
 
 /// Every predefined error class the backend carries, except `MPI_ERR_LASTCODE`.
 fn error_classes() -> Vec<(&'static str, Count)> {
@@ -1332,6 +1412,7 @@ fn attribute_keys(comm: &SimpleCommunicator) {
 
 /// `MPI_Type_match_size` returns a datatype of the requested size for each type class.
 fn type_match_size(comm: &SimpleCommunicator) {
+    failed_match_leaves_the_output_alone(comm);
     // (class name, class, size)
     let cases = [
         ("INTEGER", ffi::RSMPI_TYPECLASS_INTEGER(), 4),
@@ -1384,83 +1465,6 @@ fn type_match_size(comm: &SimpleCommunicator) {
     }
 }
 
-/// A value and the index that came with it, as `MPI_DOUBLE_INT`, `MPI_FLOAT_INT`, ... lay out.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Pair<V: Copy> {
-    value: V,
-    index: c_int,
-}
-
-/// `MAXLOC` and `MINLOC` of `Pair<V>` with the pair datatype `datatype`. `value(rank, set)`
-/// gives the values; the first set has a tie for the maximum at ranks 1 and 2 (4 ranks) and the
-/// second ties for both extremes (ranks 0 and 2, ranks 1 and 3). The index of a tie is the smaller one.
-fn check_maxloc_minloc<V>(
-    comm: &SimpleCommunicator,
-    what: &str,
-    datatype: ffi::MPI_Datatype,
-    value: impl Fn(i32, usize) -> V,
-) where
-    V: Copy + PartialOrd + std::fmt::Debug,
-{
-    for set in 0..2 {
-        let all: Vec<Pair<V>> = (0..comm.size())
-            .map(|r| Pair {
-                value: value(r, set),
-                index: 100 + r,
-            })
-            .collect();
-        let pick = |better: fn(&V, &V) -> bool| {
-            all.iter().copied().fold(all[0], |best, p| {
-                if better(&p.value, &best.value) {
-                    p
-                } else {
-                    best
-                }
-            })
-        };
-        let max = pick(|a, b| a > b);
-        let min = pick(|a, b| a < b);
-        assert_ne!(
-            max, min,
-            "{what} set {set}: inputs do not tell max from min"
-        );
-        let mine = all[comm.rank() as usize];
-        assert_eq!(
-            raw_all_reduce(comm, mine, datatype, ffi::RSMPI_MAXLOC()),
-            max,
-            "{what} set {set}: maxloc"
-        );
-        assert_eq!(
-            raw_all_reduce(comm, mine, datatype, ffi::RSMPI_MINLOC()),
-            min,
-            "{what} set {set}: minloc"
-        );
-    }
-}
-
-fn all_reduce_maxloc_minloc(comm: &SimpleCommunicator) {
-    // Set 0: 3, 9, 9, 1 (a tie for the maximum, the smaller rank wins; at 2 ranks 3, 9).
-    // Set 1: 2, 5, 2, 5 (ties for both extremes at 4 ranks; at 2 ranks 2, 5).
-    fn values(rank: i32, set: usize) -> i32 {
-        let table: [[i32; 4]; 2] = [[3, 9, 9, 1], [2, 5, 2, 5]];
-        table[set][rank as usize % 4]
-    }
-    check_maxloc_minloc(comm, "double_int", ffi::RSMPI_DOUBLE_INT(), |r, s| {
-        values(r, s) as f64 + 0.5
-    });
-    check_maxloc_minloc(comm, "float_int", ffi::RSMPI_FLOAT_INT(), |r, s| {
-        values(r, s) as f32 + 0.5
-    });
-    check_maxloc_minloc(comm, "long_int", ffi::RSMPI_LONG_INT(), |r, s| {
-        (values(r, s) as c_long) << 33
-    });
-    check_maxloc_minloc(comm, "short_int", ffi::RSMPI_SHORT_INT(), |r, s| {
-        values(r, s) as c_short * 1000
-    });
-    check_maxloc_minloc(comm, "2int", ffi::RSMPI_2INT(), |r, s| values(r, s) - 50);
-}
-
 /// A predefined datatype reports `MPI_COMBINER_NAMED` and no integers, addresses or datatypes.
 fn combiner_named(_comm: &SimpleCommunicator) {
     let types = [
@@ -1490,4 +1494,45 @@ fn combiner_named(_comm: &SimpleCommunicator) {
         assert_eq!(combiner, ffi::RSMPI_COMBINER_NAMED(), "{name}: combiner");
         assert_eq!((ints, addrs, types), (0, 0, 0), "{name}: envelope counts");
     }
+}
+
+/// A failing `MPI_Type_match_size` (an invalid type class) must not write its output. The call
+/// has no communicator, so its error goes to the handler of `MPI_COMM_WORLD`: that is set to
+/// `MPI_ERRORS_RETURN` for the call and restored afterwards. A library that does not reject the
+/// type class is reported and skipped.
+fn failed_match_leaves_the_output_alone(comm: &SimpleCommunicator) {
+    const INVALID_CLASS: Count = 9999;
+    let world = ffi::RSMPI_COMM_WORLD();
+    let mut previous: ffi::MPI_Errhandler = 0;
+    check(
+        unsafe { ffi::MPI_Comm_get_errhandler(world, &mut previous) },
+        "MPI_Comm_get_errhandler",
+    );
+    check(
+        unsafe { ffi::MPI_Comm_set_errhandler(world, ffi::RSMPI_ERRORS_RETURN()) },
+        "MPI_Comm_set_errhandler",
+    );
+    // A recognisable value that is not a datatype handle of any family.
+    let sentinel = ffi::RSMPI_DATATYPE_NULL();
+    let mut datatype = sentinel;
+    let rc = unsafe { ffi::MPI_Type_match_size(INVALID_CLASS, 4, &mut datatype) };
+    check(
+        unsafe { ffi::MPI_Comm_set_errhandler(world, previous) },
+        "MPI_Comm_set_errhandler (restore)",
+    );
+    check(
+        unsafe { ffi::MPI_Errhandler_free(&mut previous) },
+        "MPI_Errhandler_free",
+    );
+    if rc == ffi::RSMPI_SUCCESS() {
+        println!(
+            "rank {}: type_match_size: failed match: NOT EXERCISED: an invalid type class was not rejected by this library",
+            comm.rank()
+        );
+        return;
+    }
+    assert_eq!(
+        datatype, sentinel,
+        "a failed match leaves the output alone (rc {rc})"
+    );
 }
