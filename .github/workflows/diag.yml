@@ -12,8 +12,8 @@ jobs:
           sudo apt-get install -y libmpich-dev gdb
           dpkg -l | grep -E 'mpich|hydra' | awk '{print $2, $3}'
       - run: |
-          cargo test --no-default-features --features mpi-native-sys-backend --test native_collectives --no-run 2>&1 | tail -2
-          bin=$(ls -t target/debug/deps/native_collectives-* | grep -v '\.d$' | head -1)
+          cargo test --no-default-features --features mpi-native-sys-backend --test native_collectives --no-run > build.log 2>&1
+          bin=$(grep -o 'target/debug/build/[^)]*' build.log | tail -1)
           echo "bin=$bin"
           export bin
           echo "--- n=1"; timeout 60 mpiexec -n 1 $bin 2>&1 | head -30; echo "rc=$?"
