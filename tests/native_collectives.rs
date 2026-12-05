@@ -1499,9 +1499,19 @@ fn combiner_named(_comm: &SimpleCommunicator) {
 /// A failing `MPI_Type_match_size` (an invalid type class) must not write its output. The call
 /// has no communicator, so its error goes to the handler of `MPI_COMM_WORLD`: that is set to
 /// `MPI_ERRORS_RETURN` for the call and restored afterwards. A library that does not reject the
-/// type class is reported and skipped.
+/// type class is reported and skipped; MPICH aborts the job on it, so it is not attempted there.
 fn failed_match_leaves_the_output_alone(comm: &SimpleCommunicator) {
     const INVALID_CLASS: Count = 9999;
+    // MPICH raises this error through a process-level handler that the user cannot change
+    // (the communicator handlers are not consulted), and it aborts the job. Not attempted there.
+    let family = ffi::loader::standalone().map(|l| l.family.name());
+    if family == Ok("mpich-abi") {
+        println!(
+            "rank {}: type_match_size: failed match: NOT EXERCISED: MPICH aborts on an invalid type class whatever the handler of MPI_COMM_WORLD",
+            comm.rank()
+        );
+        return;
+    }
     let world = ffi::RSMPI_COMM_WORLD();
     let mut previous: ffi::MPI_Errhandler = 0;
     check(
