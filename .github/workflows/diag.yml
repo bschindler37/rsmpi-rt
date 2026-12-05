@@ -19,8 +19,10 @@ jobs:
           cargo test --no-default-features --features mpi-native-sys-backend --test native_collectives --no-run > build.log 2>&1
           bin=$(grep -o 'target/debug/build/[^)]*' build.log | tail -1)
           echo "bin=$bin"
-          for env in "A_NONE=1" "UCX_TLS=tcp,self,sm" "UCX_TLS=self,sm" "MPIR_CVAR_CH4_NETMOD=ofi" ; do
-            echo "##### $env"
-            echo "-- c hello"; env $env timeout 30 mpiexec -n 2 ./h 2>&1 | grep -E "rank|Abort|ERROR" | head -4
-            echo "-- rust (immediate_probe only)"; env $env timeout 60 mpiexec -n 2 $bin immediate_probe 2>&1 | grep -E "MPI library|rank|Abort|ERROR" | head -6
-          done
+          echo "== ldd libmpi"; ldd /lib/x86_64-linux-gnu/libmpi.so.12 | grep -iE "pmi|ucx|fabric"
+          echo "== apt-cache"; apt-cache policy prrte openpmix pmix-tools 2>&1 | grep -E "^[a-z]|Candidate" | head; apt-cache search prte | head
+          echo "== PMI vars"; strings /lib/x86_64-linux-gnu/libmpi.so.12 | grep -E "^MPIR_CVAR_(PMI|DEFAULT_THREAD)|PMIX_" | sort -u | head -20
+          echo "== hydra pmi_fd env"; mpiexec -n 2 ./h 2>&1 | head -3
+          echo "== MPIR_CVAR_PMI_VERSION"; for v in 1 2 x; do MPIR_CVAR_PMI_VERSION=$v mpiexec -n 2 ./h 2>&1 | head -2; done
+          echo "== mpiexec.hydra -launcher fork -pmi"; mpiexec.hydra -launcher fork -n 2 ./h 2>&1 | head -3
+          echo "== unset PMIX"; env | grep -i -E "pmix|slurm|ompi|OMPI|PRTE" | head
