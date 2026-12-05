@@ -3,21 +3,24 @@ on: push
 jobs:
   diag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y libmpich-dev
-          echo "=== which"; which -a mpiexec mpirun mpichversion; ls -l /etc/alternatives | grep -E 'mpi(exec|run)'
-          echo "=== mpichversion"; mpichversion || true
-          echo "=== mpiexec --version"; mpiexec --version 2>&1 | head -8
-          echo "=== ldd hydra"; ldd $(readlink -f $(which mpiexec)) | grep -i -E 'pmi|mpi' || true
-          echo "=== env under -n 2"; mpiexec -n 2 env | grep -E '^(PMI|PMIX|MPI)' | sort | head -20
-          echo "=== hello"; cat > h.c <<'C'
+          cat > h.c <<'C'
           #include <mpi.h>
           #include <stdio.h>
           int main(int c,char**v){int r,s;MPI_Init(&c,&v);MPI_Comm_rank(MPI_COMM_WORLD,&r);MPI_Comm_size(MPI_COMM_WORLD,&s);printf("rank %d of %d\n",r,s);MPI_Finalize();return 0;}
           C
-          mpicc h.c -o h && mpiexec -n 2 ./h
-          echo "=== hello mpiexec.hydra -launcher fork"; mpiexec.hydra -n 2 ./h || true
-          echo "=== dpkg"; dpkg -l | grep -E 'mpich|hydra|pmix|openmpi|prrte' | awk '{print $2,$3}'
+          mpicc h.c -o h
+          cargo test --no-default-features --features mpi-native-sys-backend --test native_collectives --no-run > build.log 2>&1
+          bin=$(grep -o 'target/debug/build/[^)]*' build.log | tail -1)
+          echo "bin=$bin"
+          for env in "A_NONE=1" "UCX_TLS=tcp,self,sm" "UCX_TLS=self,sm" "MPIR_CVAR_CH4_NETMOD=ofi" ; do
+            echo "##### $env"
+            echo "-- c hello"; env $env timeout 30 mpiexec -n 2 ./h 2>&1 | grep -E "rank|Abort|ERROR" | head -4
+            echo "-- rust (immediate_probe only)"; env $env timeout 60 mpiexec -n 2 $bin immediate_probe 2>&1 | grep -E "MPI library|rank|Abort|ERROR" | head -6
+          done
