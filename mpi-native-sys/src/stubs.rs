@@ -254,10 +254,6 @@ pub unsafe fn MPI_File_call_errhandler(file: MPI_File, errorcode: c_int) -> c_in
     crate::stub("MPI_File_call_errhandler")
 }
 
-pub unsafe fn MPI_File_close(fh: *mut MPI_File) -> c_int {
-    crate::stub("MPI_File_close")
-}
-
 pub unsafe fn MPI_File_create_errhandler(
     file_errhandler_fn: MPI_File_errhandler_function,
     errhandler: *mut MPI_Errhandler,
@@ -265,70 +261,12 @@ pub unsafe fn MPI_File_create_errhandler(
     crate::stub("MPI_File_create_errhandler")
 }
 
-pub unsafe fn MPI_File_delete(filename: *const c_char, info: MPI_Info) -> c_int {
-    crate::stub("MPI_File_delete")
-}
-
 pub unsafe fn MPI_File_f2c(file: MPI_Fint) -> MPI_File {
     crate::stub("MPI_File_f2c")
 }
 
-pub unsafe fn MPI_File_get_amode(fh: MPI_File, amode: *mut c_int) -> c_int {
-    crate::stub("MPI_File_get_amode")
-}
-
-pub unsafe fn MPI_File_get_atomicity(fh: MPI_File, flag: *mut c_int) -> c_int {
-    crate::stub("MPI_File_get_atomicity")
-}
-
-pub unsafe fn MPI_File_get_byte_offset(
-    fh: MPI_File,
-    offset: MPI_Offset,
-    disp: *mut MPI_Offset,
-) -> c_int {
-    crate::stub("MPI_File_get_byte_offset")
-}
-
-pub unsafe fn MPI_File_get_errhandler(file: MPI_File, errhandler: *mut MPI_Errhandler) -> c_int {
-    crate::stub("MPI_File_get_errhandler")
-}
-
-pub unsafe fn MPI_File_get_group(fh: MPI_File, group: *mut MPI_Group) -> c_int {
-    crate::stub("MPI_File_get_group")
-}
-
-pub unsafe fn MPI_File_get_info(fh: MPI_File, info_used: *mut MPI_Info) -> c_int {
-    crate::stub("MPI_File_get_info")
-}
-
-pub unsafe fn MPI_File_get_position(fh: MPI_File, offset: *mut MPI_Offset) -> c_int {
-    crate::stub("MPI_File_get_position")
-}
-
 pub unsafe fn MPI_File_get_position_shared(fh: MPI_File, offset: *mut MPI_Offset) -> c_int {
     crate::stub("MPI_File_get_position_shared")
-}
-
-pub unsafe fn MPI_File_get_size(fh: MPI_File, size: *mut MPI_Offset) -> c_int {
-    crate::stub("MPI_File_get_size")
-}
-
-pub unsafe fn MPI_File_get_type_extent(
-    fh: MPI_File,
-    datatype: MPI_Datatype,
-    extent: *mut MPI_Aint,
-) -> c_int {
-    crate::stub("MPI_File_get_type_extent")
-}
-
-pub unsafe fn MPI_File_get_view(
-    fh: MPI_File,
-    disp: *mut MPI_Offset,
-    etype: *mut MPI_Datatype,
-    filetype: *mut MPI_Datatype,
-    datarep: *mut c_char,
-) -> c_int {
-    crate::stub("MPI_File_get_view")
 }
 
 pub unsafe fn MPI_File_iread(
@@ -433,20 +371,6 @@ pub unsafe fn MPI_File_iwrite_shared(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_File_iwrite_shared")
-}
-
-pub unsafe fn MPI_File_open(
-    comm: MPI_Comm,
-    filename: *const c_char,
-    amode: c_int,
-    info: MPI_Info,
-    fh: *mut MPI_File,
-) -> c_int {
-    crate::stub("MPI_File_open")
-}
-
-pub unsafe fn MPI_File_preallocate(fh: MPI_File, size: MPI_Offset) -> c_int {
-    crate::stub("MPI_File_preallocate")
 }
 
 pub unsafe fn MPI_File_read(
@@ -563,43 +487,8 @@ pub unsafe fn MPI_File_read_shared(
     crate::stub("MPI_File_read_shared")
 }
 
-pub unsafe fn MPI_File_seek(fh: MPI_File, offset: MPI_Offset, whence: c_int) -> c_int {
-    crate::stub("MPI_File_seek")
-}
-
 pub unsafe fn MPI_File_seek_shared(fh: MPI_File, offset: MPI_Offset, whence: c_int) -> c_int {
     crate::stub("MPI_File_seek_shared")
-}
-
-pub unsafe fn MPI_File_set_atomicity(fh: MPI_File, flag: c_int) -> c_int {
-    crate::stub("MPI_File_set_atomicity")
-}
-
-pub unsafe fn MPI_File_set_errhandler(file: MPI_File, errhandler: MPI_Errhandler) -> c_int {
-    crate::stub("MPI_File_set_errhandler")
-}
-
-pub unsafe fn MPI_File_set_info(fh: MPI_File, info: MPI_Info) -> c_int {
-    crate::stub("MPI_File_set_info")
-}
-
-pub unsafe fn MPI_File_set_size(fh: MPI_File, size: MPI_Offset) -> c_int {
-    crate::stub("MPI_File_set_size")
-}
-
-pub unsafe fn MPI_File_set_view(
-    fh: MPI_File,
-    disp: MPI_Offset,
-    etype: MPI_Datatype,
-    filetype: MPI_Datatype,
-    datarep: *const c_char,
-    info: MPI_Info,
-) -> c_int {
-    crate::stub("MPI_File_set_view")
-}
-
-pub unsafe fn MPI_File_sync(fh: MPI_File) -> c_int {
-    crate::stub("MPI_File_sync")
 }
 
 pub unsafe fn MPI_File_write(
@@ -2505,14 +2394,6 @@ pub fn RSMPI_ERR_WIN_fn() -> c_int {
     crate::stub("RSMPI_ERR_WIN_fn")
 }
 
-pub fn RSMPI_FILE_NULL() -> MPI_File {
-    crate::stub("RSMPI_FILE_NULL")
-}
-
-pub fn RSMPI_FILE_NULL_fn() -> MPI_File {
-    crate::stub("RSMPI_FILE_NULL_fn")
-}
-
 pub fn RSMPI_FLOAT_COMPLEX_fn() -> MPI_Datatype {
     crate::stub("RSMPI_FLOAT_COMPLEX_fn")
 }
@@ -2597,38 +2478,6 @@ pub fn RSMPI_LOCK_SHARED_fn() -> c_int {
     crate::stub("RSMPI_LOCK_SHARED_fn")
 }
 
-pub fn RSMPI_MODE_APPEND() -> c_int {
-    crate::stub("RSMPI_MODE_APPEND")
-}
-
-pub fn RSMPI_MODE_APPEND_fn() -> c_int {
-    crate::stub("RSMPI_MODE_APPEND_fn")
-}
-
-pub fn RSMPI_MODE_CREATE() -> c_int {
-    crate::stub("RSMPI_MODE_CREATE")
-}
-
-pub fn RSMPI_MODE_CREATE_fn() -> c_int {
-    crate::stub("RSMPI_MODE_CREATE_fn")
-}
-
-pub fn RSMPI_MODE_DELETE_ON_CLOSE() -> c_int {
-    crate::stub("RSMPI_MODE_DELETE_ON_CLOSE")
-}
-
-pub fn RSMPI_MODE_DELETE_ON_CLOSE_fn() -> c_int {
-    crate::stub("RSMPI_MODE_DELETE_ON_CLOSE_fn")
-}
-
-pub fn RSMPI_MODE_EXCL() -> c_int {
-    crate::stub("RSMPI_MODE_EXCL")
-}
-
-pub fn RSMPI_MODE_EXCL_fn() -> c_int {
-    crate::stub("RSMPI_MODE_EXCL_fn")
-}
-
 pub fn RSMPI_MODE_NOCHECK() -> c_int {
     crate::stub("RSMPI_MODE_NOCHECK")
 }
@@ -2667,22 +2516,6 @@ pub fn RSMPI_MODE_NOSUCCEED() -> c_int {
 
 pub fn RSMPI_MODE_NOSUCCEED_fn() -> c_int {
     crate::stub("RSMPI_MODE_NOSUCCEED_fn")
-}
-
-pub fn RSMPI_MODE_RDONLY() -> c_int {
-    crate::stub("RSMPI_MODE_RDONLY")
-}
-
-pub fn RSMPI_MODE_RDONLY_fn() -> c_int {
-    crate::stub("RSMPI_MODE_RDONLY_fn")
-}
-
-pub fn RSMPI_MODE_RDWR() -> c_int {
-    crate::stub("RSMPI_MODE_RDWR")
-}
-
-pub fn RSMPI_MODE_RDWR_fn() -> c_int {
-    crate::stub("RSMPI_MODE_RDWR_fn")
 }
 
 pub fn RSMPI_MODE_SEQUENTIAL() -> c_int {
@@ -2771,30 +2604,6 @@ pub fn RSMPI_ROOT() -> c_int {
 
 pub fn RSMPI_ROOT_fn() -> c_int {
     crate::stub("RSMPI_ROOT_fn")
-}
-
-pub fn RSMPI_SEEK_CUR() -> c_int {
-    crate::stub("RSMPI_SEEK_CUR")
-}
-
-pub fn RSMPI_SEEK_CUR_fn() -> c_int {
-    crate::stub("RSMPI_SEEK_CUR_fn")
-}
-
-pub fn RSMPI_SEEK_END() -> c_int {
-    crate::stub("RSMPI_SEEK_END")
-}
-
-pub fn RSMPI_SEEK_END_fn() -> c_int {
-    crate::stub("RSMPI_SEEK_END_fn")
-}
-
-pub fn RSMPI_SEEK_SET() -> c_int {
-    crate::stub("RSMPI_SEEK_SET")
-}
-
-pub fn RSMPI_SEEK_SET_fn() -> c_int {
-    crate::stub("RSMPI_SEEK_SET_fn")
 }
 
 pub fn RSMPI_STATUSES_IGNORE() -> *mut MPI_Status {

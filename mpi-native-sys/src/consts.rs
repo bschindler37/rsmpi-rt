@@ -30,6 +30,9 @@ pub struct Consts {
     pub group_empty: usize,
     pub errors_are_fatal: usize,
     pub errors_return: usize,
+    /// `MPI_FILE_NULL`. `MPI_File` is a pointer in every family: MPICH and the standard ABI use a
+    /// literal (0 and 0x118), Open MPI the address of `ompi_mpi_file_null`.
+    pub file_null: usize,
     /// `MPI_STATUS_IGNORE` as the family's C library expects it (address value).
     pub status_ignore: usize,
     pub any_source: c_int,
@@ -43,6 +46,16 @@ pub struct Consts {
     pub tag_ub: c_int,
     pub appnum: c_int,
     pub universe_size: c_int,
+    // File access modes and `MPI_SEEK_*` (MPI-IO).
+    pub mode_create: c_int,
+    pub mode_rdonly: c_int,
+    pub mode_rdwr: c_int,
+    pub mode_excl: c_int,
+    pub mode_delete_on_close: c_int,
+    pub mode_append: c_int,
+    pub seek_set: c_int,
+    pub seek_cur: c_int,
+    pub seek_end: c_int,
     pub ident: c_int,
     pub congruent: c_int,
     pub similar: c_int,
@@ -163,6 +176,8 @@ impl Consts {
                 group_empty: 0x4800_0000,
                 errors_are_fatal: 0x5400_0000,
                 errors_return: 0x5400_0001,
+                // ROMIO's `MPI_FILE_NULL` is `((MPI_File)0)`.
+                file_null: 0,
                 status_ignore: 1,
                 any_source: -2,
                 any_tag: -1,
@@ -175,6 +190,16 @@ impl Consts {
                 tag_ub: 0x6440_0001,
                 appnum: 0x6440_000d,
                 universe_size: 0x6440_0009,
+                // ROMIO `mpio.h.in` (MPICH 4.3.2): literals, not configure-dependent.
+                mode_create: 1,
+                mode_rdonly: 2,
+                mode_rdwr: 8,
+                mode_excl: 64,
+                mode_delete_on_close: 16,
+                mode_append: 128,
+                seek_set: 600,
+                seek_cur: 602,
+                seek_end: 604,
                 ident: 0,
                 congruent: 1,
                 similar: 2,
@@ -278,6 +303,8 @@ impl Consts {
                 group_empty: 0x109,
                 errors_are_fatal: 0x141,
                 errors_return: 0x143,
+                // `((MPI_File)0x00000118)` in the standard ABI `mpi.h`.
+                file_null: 0x118,
                 status_ignore: 0,
                 any_source: -1,
                 any_tag: -2,
@@ -290,6 +317,16 @@ impl Consts {
                 tag_ub: 501,
                 appnum: 505,
                 universe_size: 507,
+                // Standard ABI `mpi.h` (`d224b2bf`), the same as MPICH 5 `mpi_abi.h`.
+                mode_create: 2,
+                mode_rdonly: 16,
+                mode_rdwr: 32,
+                mode_excl: 8,
+                mode_delete_on_close: 4,
+                mode_append: 1,
+                seek_set: 403,
+                seek_cur: 401,
+                seek_end: 402,
                 ident: 201,
                 congruent: 202,
                 similar: 203,
@@ -393,6 +430,9 @@ impl Consts {
                 group_empty: addr("ompi_mpi_group_empty"),
                 errors_are_fatal: addr("ompi_mpi_errors_are_fatal"),
                 errors_return: addr("ompi_mpi_errors_return"),
+                // `MPI_FILE_NULL` is `&ompi_mpi_file_null`, defined unconditionally in
+                // `ompi/file/file.c` (4.1.6 and 5.0.10), so the eager lookup is safe.
+                file_null: addr("ompi_mpi_file_null"),
                 status_ignore: 0,
                 any_source: -1,
                 any_tag: -1,
@@ -407,6 +447,16 @@ impl Consts {
                 tag_ub: 0,
                 appnum: 4,
                 universe_size: 6,
+                // Open MPI 5.0.10 `mpi.h.in`: literals, the same as MPICH's ROMIO.
+                mode_create: 1,
+                mode_rdonly: 2,
+                mode_rdwr: 8,
+                mode_excl: 64,
+                mode_delete_on_close: 16,
+                mode_append: 128,
+                seek_set: 600,
+                seek_cur: 602,
+                seek_end: 604,
                 ident: 0,
                 congruent: 1,
                 similar: 2,
@@ -542,6 +592,53 @@ mod tests {
         assert_eq!((a.op_sum, a.op_min, a.op_max), (0x21, 0x22, 0x23));
     }
 
+    /// The MPI-IO constants of each family, from the headers named in the comments of the tables.
+    #[test]
+    fn file_modes_and_seek_whence_follow_the_family_headers() {
+        let m = Consts::for_family(Family::Mpich, |_| unreachable!());
+        let a = Consts::for_family(Family::StandardAbi, |_| unreachable!());
+        let o = Consts::for_family(Family::OpenMpi, |_| 0x1000);
+        let modes = |c: &Consts| {
+            [
+                c.mode_create,
+                c.mode_rdonly,
+                c.mode_rdwr,
+                c.mode_excl,
+                c.mode_delete_on_close,
+                c.mode_append,
+            ]
+        };
+        assert_eq!(modes(&m), [1, 2, 8, 64, 16, 128]);
+        assert_eq!(
+            modes(&o),
+            modes(&m),
+            "Open MPI and ROMIO share their values"
+        );
+        assert_eq!(modes(&a), [2, 16, 32, 8, 4, 1]);
+        for (family, c) in [("mpich", &m), ("open mpi", &o), ("standard abi", &a)] {
+            // The modes are OR-ed together, so each is a distinct single bit.
+            let bits = modes(c);
+            for (i, x) in bits.iter().enumerate() {
+                assert_eq!(x.count_ones(), 1, "{family}: mode {x} is not one bit");
+                for y in &bits[i + 1..] {
+                    assert_ne!(x, y, "{family}: two modes share a value");
+                }
+            }
+            let whence = [c.seek_set, c.seek_cur, c.seek_end];
+            assert!(
+                whence[0] != whence[1] && whence[1] != whence[2] && whence[0] != whence[2],
+                "{family}: SEEK_* must be distinct"
+            );
+        }
+        assert_eq!((m.seek_set, m.seek_cur, m.seek_end), (600, 602, 604));
+        assert_eq!((o.seek_set, o.seek_cur, o.seek_end), (600, 602, 604));
+        assert_eq!((a.seek_set, a.seek_cur, a.seek_end), (403, 401, 402));
+        // `MPI_FILE_NULL`: a literal in MPICH (a null pointer) and in the standard ABI, an
+        // address in Open MPI.
+        assert_eq!((m.file_null, a.file_null), (0, 0x118));
+        assert_eq!(o.file_null, 0x1000);
+    }
+
     #[test]
     fn open_mpi_constants_are_addresses_read_once() {
         let mut seen = Vec::new();
@@ -550,6 +647,11 @@ mod tests {
             0x1000 + seen.len()
         });
         assert!(seen.contains(&"ompi_mpi_comm_world".to_string()));
+        assert_eq!(
+            seen.iter().filter(|n| *n == "ompi_mpi_file_null").count(),
+            1,
+            "MPI_FILE_NULL is the address of `ompi_mpi_file_null`, read once"
+        );
         for op in ["ompi_mpi_op_min", "ompi_mpi_op_max", "ompi_mpi_op_sum"] {
             assert_eq!(seen.iter().filter(|n| *n == op).count(), 1, "{op}");
         }
@@ -827,6 +929,7 @@ mod tests {
             a.group_empty,
             a.errors_are_fatal,
             a.errors_return,
+            a.file_null,
             a.byte,
             a.int8_t,
             a.int16_t,

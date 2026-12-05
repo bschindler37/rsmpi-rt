@@ -84,6 +84,8 @@ unsafe fn read_status(lib: &Loaded, status: *mut MPI_Status, rc: c_int) {
 
 macro_rules! neutral_ty {
     (h) => { usize };
+    (f) => { usize };
+    (fp) => { *mut usize };
     (ho) => { *mut usize };
     (hio) => { *mut usize };
     (cs) => { *const MPI_Status };
@@ -92,6 +94,10 @@ macro_rules! neutral_ty {
 }
 macro_rules! int_ty {
     (h) => { c_int };
+    // `MPI_File` is a pointer in every family, MPICH included (ROMIO's `ADIOI_FileD *`), so
+    // the MPICH arm does not narrow it to a `c_int` like the other handles.
+    (f) => { *mut c_void };
+    (fp) => { *mut *mut c_void };
     (ho) => { *mut c_int };
     (hio) => { *mut c_int };
     (cs) => { *const c_void };
@@ -100,6 +106,8 @@ macro_rules! int_ty {
 }
 macro_rules! ptr_ty {
     (h) => { *mut c_void };
+    (f) => { *mut c_void };
+    (fp) => { *mut *mut c_void };
     // The crate is 64-bit only (`types.rs`): `*mut usize` and `*mut *mut c_void` point at the
     // same 8 bytes, so the caller's pointer goes to the library as it is.
     (ho) => { *mut *mut c_void };
@@ -142,6 +150,14 @@ macro_rules! int_conv {
     ($lib:ident, $a:ident, h) => {
         to_int($a)
     };
+    ($lib:ident, $a:ident, f) => {
+        to_ptr($a)
+    };
+    // The caller's `*mut usize` and the library's `*mut *mut c_void` point at the same 8 bytes,
+    // and the library writes (`MPI_File_open`) or updates (`MPI_File_close`) the handle itself.
+    ($lib:ident, $a:ident, fp) => {
+        $a as *mut *mut c_void
+    };
     ($lib:ident, $a:ident, ho) => {
         &mut $a.1
     };
@@ -161,6 +177,12 @@ macro_rules! int_conv {
 macro_rules! ptr_conv {
     ($lib:ident, $a:ident, h) => {
         to_ptr($a)
+    };
+    ($lib:ident, $a:ident, f) => {
+        to_ptr($a)
+    };
+    ($lib:ident, $a:ident, fp) => {
+        $a as *mut *mut c_void
     };
     ($lib:ident, $a:ident, ho) => {
         $a as *mut *mut c_void
@@ -182,6 +204,11 @@ macro_rules! ptr_conv {
 /// A thunk whose arguments are handles (`h`), statuses (`s`, `cs`), plain values
 /// (`v name: ty`) or single-handle out-pointers: `ho` (only written, e.g. `MPI_Comm_group`'s
 /// `MPI_Group *`) and `hio` (passed in and written back, e.g. `MPI_Group_free`).
+///
+/// `MPI_File` is a pointer in all three families, so it has its own kinds: `f` (by value) and
+/// `fp` (`MPI_File *`, written by `MPI_File_open` and updated by `MPI_File_close`). Both pass
+/// the value or the caller's pointer through in every family. Unlike `ho`/`hio` they need no
+/// `c_int` slot in the MPICH arm, which is why the MPICH arm must not use `h` for a file.
 ///
 /// In the MPICH arm an out-pointer goes through a `c_int` slot that is copied to the caller
 /// only when the call returns 0, so a failed call never changes the caller's handle and a pure
@@ -683,6 +710,64 @@ mod tests {
             std::mem::size_of::<usize>(),
             std::mem::size_of::<*mut c_void>()
         );
+    }
+
+    /// Every carried MPI-IO name keeps the neutral signature its panic stub had (so rsmpi-rt's
+    /// `ffi` calls compile unchanged), and the file kinds `f` and `fp` have a pointer-width type
+    /// in every family: `MPI_File` is never narrowed to a `c_int`, MPICH included. A
+    /// compile-time check; nothing is called.
+    #[test]
+    fn mpi_io_thunks_keep_their_neutral_signatures() {
+        let _: unsafe fn(MPI_Comm, *const c_char, c_int, MPI_Info, *mut MPI_File) -> c_int =
+            MPI_File_open;
+        let _: unsafe fn(*mut MPI_File) -> c_int = MPI_File_close;
+        let _: unsafe fn(*const c_char, MPI_Info) -> c_int = MPI_File_delete;
+        let _: unsafe fn(MPI_File, MPI_Offset) -> c_int = MPI_File_set_size;
+        let _: unsafe fn(MPI_File, *mut MPI_Offset) -> c_int = MPI_File_get_size;
+        let _: unsafe fn(MPI_File, MPI_Offset) -> c_int = MPI_File_preallocate;
+        let _: unsafe fn(MPI_File, *mut c_int) -> c_int = MPI_File_get_amode;
+        let _: unsafe fn(MPI_File, MPI_Offset, c_int) -> c_int = MPI_File_seek;
+        let _: unsafe fn(MPI_File, *mut MPI_Offset) -> c_int = MPI_File_get_position;
+        let _: unsafe fn(MPI_File, MPI_Offset, *mut MPI_Offset) -> c_int = MPI_File_get_byte_offset;
+        let _: unsafe fn(
+            MPI_File,
+            MPI_Offset,
+            MPI_Datatype,
+            MPI_Datatype,
+            *const c_char,
+            MPI_Info,
+        ) -> c_int = MPI_File_set_view;
+        let _: unsafe fn(
+            MPI_File,
+            *mut MPI_Offset,
+            *mut MPI_Datatype,
+            *mut MPI_Datatype,
+            *mut c_char,
+        ) -> c_int = MPI_File_get_view;
+        let _: unsafe fn(MPI_File, MPI_Datatype, *mut MPI_Aint) -> c_int = MPI_File_get_type_extent;
+        let _: unsafe fn(MPI_File, c_int) -> c_int = MPI_File_set_atomicity;
+        let _: unsafe fn(MPI_File, *mut c_int) -> c_int = MPI_File_get_atomicity;
+        let _: unsafe fn(MPI_File) -> c_int = MPI_File_sync;
+        let _: unsafe fn(MPI_File, *mut MPI_Group) -> c_int = MPI_File_get_group;
+        let _: unsafe fn(MPI_File, *mut MPI_Info) -> c_int = MPI_File_get_info;
+        let _: unsafe fn(MPI_File, MPI_Info) -> c_int = MPI_File_set_info;
+        let _: unsafe fn(MPI_File, *mut MPI_Errhandler) -> c_int = MPI_File_get_errhandler;
+        let _: unsafe fn(MPI_File, MPI_Errhandler) -> c_int = MPI_File_set_errhandler;
+
+        let _: neutral_ty!(f) = 0usize;
+        let _: neutral_ty!(fp) = std::ptr::null_mut::<MPI_File>();
+        let _: int_ty!(f) = std::ptr::null_mut::<c_void>();
+        let _: int_ty!(fp) = std::ptr::null_mut::<*mut c_void>();
+        let _: ptr_ty!(f) = std::ptr::null_mut::<c_void>();
+        let _: ptr_ty!(fp) = std::ptr::null_mut::<*mut c_void>();
+        assert_eq!(
+            std::mem::size_of::<int_ty!(f)>(),
+            std::mem::size_of::<MPI_File>(),
+            "an MPICH `MPI_File` is a pointer, not a 32-bit handle"
+        );
+        // A ROMIO heap address above 4 GiB (the #11 review finding) survives the conversion.
+        let big: usize = 0x7f12_3456_7890;
+        assert_eq!(from_ptr(to_ptr(big)), big);
     }
 
     /// The MPICH-arm prologue and epilogue of `ho` and `hio`, with a fake library result: a
