@@ -1357,14 +1357,29 @@ fn type_match_size(comm: &SimpleCommunicator) {
         );
         assert_eq!(bytes, size, "{name} {size}: size of the matched type");
         if comm.rank() == 0 {
-            let same = |t| datatype == t;
-            println!(
-                "MPI_Type_match_size({name}, {size}): size {bytes}; is INT32_T {}, INT64_T {}, FLOAT {}, DOUBLE {}",
-                same(ffi::RSMPI_INT32_T()),
-                same(ffi::RSMPI_INT64_T()),
-                same(ffi::RSMPI_FLOAT()),
-                same(ffi::RSMPI_DOUBLE()),
-            );
+            let named = [
+                ("INTEGER", ffi::RSMPI_INTEGER()),
+                ("INTEGER4", ffi::RSMPI_INTEGER4()),
+                ("INTEGER8", ffi::RSMPI_INTEGER8()),
+                ("REAL", ffi::RSMPI_REAL()),
+                ("REAL4", ffi::RSMPI_REAL4()),
+                ("REAL8", ffi::RSMPI_REAL8()),
+                ("DOUBLE_PRECISION", ffi::RSMPI_DOUBLE_PRECISION()),
+                ("COMPLEX", ffi::RSMPI_COMPLEX()),
+                ("COMPLEX8", ffi::RSMPI_COMPLEX8()),
+                ("COMPLEX16", ffi::RSMPI_COMPLEX16()),
+                ("DOUBLE_COMPLEX", ffi::RSMPI_DOUBLE_COMPLEX()),
+                ("INT32_T", ffi::RSMPI_INT32_T()),
+                ("INT64_T", ffi::RSMPI_INT64_T()),
+                ("FLOAT", ffi::RSMPI_FLOAT()),
+                ("DOUBLE", ffi::RSMPI_DOUBLE()),
+            ];
+            let same: Vec<&str> = named
+                .iter()
+                .filter(|(_, h)| *h == datatype)
+                .map(|(n, _)| *n)
+                .collect();
+            println!("MPI_Type_match_size({name}, {size}): size {bytes}; equals {same:?}");
         }
     }
 }
