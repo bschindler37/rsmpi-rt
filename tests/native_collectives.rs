@@ -977,17 +977,21 @@ fn mpi_io(comm: &SimpleCommunicator) {
     check(unsafe { ffi::MPI_Info_free(&mut info) }, "MPI_Info_free");
     assert_eq!(info, info_null, "Info_free writes INFO_NULL");
 
-    // 7. Size: `MPI_Offset` by value and out. `preallocate` never shrinks.
+    // 7. Size: `MPI_Offset` by value and out. `preallocate` never shrinks. `get_size` is not
+    // collective and Open MPI's collective size changes do not wait for the other ranks, so a
+    // barrier keeps a fast rank's next size change from racing a slow rank's `get_size`.
     check(
         unsafe { ffi::MPI_File_set_size(fh, 100) },
         "MPI_File_set_size",
     );
     assert_eq!(file_size(fh), 100, "get_size after set_size");
+    comm.barrier();
     check(
         unsafe { ffi::MPI_File_preallocate(fh, 200) },
         "MPI_File_preallocate",
     );
     assert_eq!(file_size(fh), 200, "get_size after preallocate");
+    comm.barrier();
 
     // 8. Truncation reaches the file system.
     check(
@@ -1022,7 +1026,8 @@ fn mpi_io(comm: &SimpleCommunicator) {
     assert_eq!(byte_offset, 15, "byte offset in the default view");
 
     // 10. A view: 8 bytes of header, then `i32` elements. `set_view` resets the pointer and
-    // positions count elements.
+    // positions count elements. (The barrier: the `SEEK_END` above reads the size of 64.)
+    comm.barrier();
     check(
         unsafe { ffi::MPI_File_set_size(fh, 100) },
         "MPI_File_set_size",
