@@ -885,13 +885,20 @@ fn mpi_io(comm: &SimpleCommunicator) {
         .position(|b| *b == 0)
         .expect("a NUL-terminated name");
     let shared = PathBuf::from(std::str::from_utf8(&name[..len]).expect("a UTF-8 name"));
-    let per_rank = |suffix: &str| PathBuf::from(format!("{}.r{rank}{suffix}", shared.display()));
-    // Rank 0 removes the shared file, every rank its own.
-    let _shared_guard = RemoveOnDrop(shared.clone());
-    let own = per_rank("");
-    let fresh = per_rank(".fresh");
-    let doomed = per_rank(".doc");
-    let _guards = [&own, &fresh, &doomed].map(|p| RemoveOnDrop(p.clone()));
+    let per_rank =
+        |r: i32, suffix: &str| PathBuf::from(format!("{}.r{r}{suffix}", shared.display()));
+    let own = per_rank(rank, "");
+    let fresh = per_rank(rank, ".fresh");
+    let doomed = per_rank(rank, ".doc");
+    // Every rank guards the shared file and the files of every rank, so a rank that fails
+    // cleans up for peers the launcher kills before they reach their own guards. The barrier at
+    // the end keeps a fast rank from removing a file a slow rank still uses.
+    let _guards: Vec<RemoveOnDrop> = std::iter::once(shared.clone())
+        .chain(
+            (0..size).flat_map(|r| [per_rank(r, ""), per_rank(r, ".fresh"), per_rank(r, ".doc")]),
+        )
+        .map(RemoveOnDrop)
+        .collect();
 
     // 1. `MPI_FILE_NULL` and the default handler: `f` and `ho`. An error is returned, not fatal.
     assert_eq!(
@@ -1138,7 +1145,8 @@ fn mpi_io(comm: &SimpleCommunicator) {
     assert_eq!(file_amode(fh), rdonly, "get_amode of a read-only file");
     assert_eq!(file_size(fh), 16, "size of the existing file");
     let rc = unsafe { ffi::MPI_File_set_size(fh, 4) };
-    // Until the file error classes are carried: any failure (the class differs per library).
+    // Any failure, and no class: the libraries disagree (MPICH reports its `MPI_ERR_READ_ONLY`,
+    // 40; Open MPI 5.0.10 reports class 16, `MPI_ERR_OTHER`, not its `MPI_ERR_READ_ONLY`, 45).
     assert_ne!(rc, ffi::RSMPI_SUCCESS(), "set_size on a read-only file");
     assert_eq!(file_size(fh), 16, "a failed set_size leaves the size");
     file_close(&mut fh);
@@ -1175,6 +1183,9 @@ fn mpi_io(comm: &SimpleCommunicator) {
         "MPI_File_delete",
     );
     assert!(!own.exists(), "MPI_File_delete removed this rank's file");
+
+    // No rank removes a file (the guards) before every rank is done.
+    comm.barrier();
 }
 
 /// `size_of` of C `long double`: 16 bytes on x86-64 and on AArch64 Linux, 8 on Apple silicon
