@@ -365,8 +365,8 @@ Total names outside the hand-written carried set: 623 (152 emitted as `thunk!` i
 | RSMPI_COMM_NULL_DELETE_FN_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_CONVERSION_FN_NULL | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_CONVERSION_FN_NULL_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_DISPLACEMENT_CURRENT | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_DISPLACEMENT_CURRENT_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
+| RSMPI_DISPLACEMENT_CURRENT | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, later: shared file pointer (valid only with MODE_SEQUENTIAL) |  | stub |
+| RSMPI_DISPLACEMENT_CURRENT_fn | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, later: shared file pointer (valid only with MODE_SEQUENTIAL) |  | stub |
 | RSMPI_DISTRIBUTE_BLOCK | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_DISTRIBUTE_BLOCK_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_DISTRIBUTE_CYCLIC | constant | RSMPI_* accessor, not a libmpi call |  | stub |
@@ -528,12 +528,12 @@ Total names outside the hand-written carried set: 623 (152 emitted as `thunk!` i
 | RSMPI_MODE_NOSTORE_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_MODE_NOSUCCEED | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_MODE_NOSUCCEED_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_MODE_SEQUENTIAL | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_MODE_SEQUENTIAL_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_MODE_UNIQUE_OPEN | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_MODE_UNIQUE_OPEN_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_MODE_WRONLY | constant | RSMPI_* accessor, not a libmpi call |  | stub |
-| RSMPI_MODE_WRONLY_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
+| RSMPI_MODE_SEQUENTIAL | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, later: shared file pointer (acts through it) |  | stub |
+| RSMPI_MODE_SEQUENTIAL_fn | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, later: shared file pointer (acts through it) |  | stub |
+| RSMPI_MODE_UNIQUE_OPEN | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, stays a stub: a hint with no effect observable through MPI |  | stub |
+| RSMPI_MODE_UNIQUE_OPEN_fn | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, stays a stub: a hint with no effect observable through MPI |  | stub |
+| RSMPI_MODE_WRONLY | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, next batch: only a failing read tells it apart from RDWR |  | stub |
+| RSMPI_MODE_WRONLY_fn | constant | RSMPI_* accessor, not a libmpi call; MPI-IO, next batch: only a failing read tells it apart from RDWR |  | stub |
 | RSMPI_NO_OP | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_NO_OP_fn | constant | RSMPI_* accessor, not a libmpi call |  | stub |
 | RSMPI_NULL_COPY_FN | constant | RSMPI_* accessor, not a libmpi call (deprecated MPI-1 attribute callback, still defined by MPICH and Open MPI) |  | stub |

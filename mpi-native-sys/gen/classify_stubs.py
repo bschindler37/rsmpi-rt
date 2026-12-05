@@ -93,6 +93,16 @@ SHARED_POINTER_NAMES = {
 }
 
 
+# MPI-IO constants that stay stubs, with the reason. The others (FILE_NULL, the six carried
+# modes and SEEK_*) are carried because the scenario `mpi_io` shows an effect of each.
+FILE_CONSTANT_REASONS = {
+    "MODE_WRONLY": "MPI-IO, next batch: only a failing read tells it apart from RDWR",
+    "MODE_UNIQUE_OPEN": "MPI-IO, stays a stub: a hint with no effect observable through MPI",
+    "MODE_SEQUENTIAL": "MPI-IO, later: shared file pointer (acts through it)",
+    "DISPLACEMENT_CURRENT": "MPI-IO, later: shared file pointer (valid only with MODE_SEQUENTIAL)",
+}
+
+
 def file_reason(name):
     """Why a name with an `MPI_File` argument is not carried."""
     if name in IO2_NAMES:
@@ -185,6 +195,9 @@ def analyze(name, kind, argstr, ret):
             return "refuse-candidate", REFUSE[name], flags, {}
         if re.match(r"RSMPI_(DUP_FN|NULL_COPY_FN|NULL_DELETE_FN)(_fn)?$", name):
             return "constant", "RSMPI_* accessor, not a libmpi call (deprecated MPI-1 attribute callback, still defined by MPICH and Open MPI)", flags, {}
+        base = re.sub(r"^RSMPI_|_fn$", "", name)
+        if base in FILE_CONSTANT_REASONS:
+            return "constant", "RSMPI_* accessor, not a libmpi call; " + FILE_CONSTANT_REASONS[base], flags, {}
         return "constant", "RSMPI_* accessor, not a libmpi call", flags, {}
     if name in REFUSE:
         return "refuse-candidate", REFUSE[name], flags, {}
