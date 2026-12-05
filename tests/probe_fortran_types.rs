@@ -307,6 +307,74 @@ fn survey() {
         }
         lines(out);
     }
+    // The types without a computed value: only whether the library accepts the reduction.
+    for (name, handle, op_name, op, bytes) in [
+        (
+            "RSMPI_REAL16",
+            ffi::RSMPI_REAL16(),
+            "SUM",
+            ffi::RSMPI_SUM(),
+            16,
+        ),
+        (
+            "RSMPI_COMPLEX32",
+            ffi::RSMPI_COMPLEX32(),
+            "SUM",
+            ffi::RSMPI_SUM(),
+            32,
+        ),
+        (
+            "RSMPI_LOGICAL",
+            ffi::RSMPI_LOGICAL(),
+            "LOR",
+            ffi::RSMPI_LOR(),
+            4,
+        ),
+    ] {
+        let send = vec![0u8; bytes];
+        let mut recv = vec![0u8; bytes];
+        let rc = unsafe {
+            ffi::MPI_Allreduce(
+                send.as_ptr() as *const c_void,
+                recv.as_mut_ptr() as *mut c_void,
+                1,
+                handle,
+                op,
+                world,
+            )
+        };
+        lines(format!("{name:<24} reduction {op_name}: {}", res(rc)));
+    }
+    unsafe {
+        ffi::MPI_Finalize();
+    }
+}
+
+/// The default error handler, as a host usually keeps it: the first reduction on a Fortran type.
+fn fatal_reduce() {
+    let (world, rank, _n) = init_host();
+    if rank == 0 {
+        println!(
+            "default error handler: MPI_Allreduce(SUM) on MPI_INTEGER = {:#010x}",
+            ffi::RSMPI_INTEGER() as u32
+        );
+    }
+    let send = 1i32.to_le_bytes();
+    let mut recv = [0u8; 4];
+    let rc = unsafe {
+        ffi::MPI_Allreduce(
+            send.as_ptr() as *const c_void,
+            recv.as_mut_ptr() as *mut c_void,
+            1,
+            ffi::RSMPI_INTEGER(),
+            ffi::RSMPI_SUM(),
+            world,
+        )
+    };
+    println!(
+        "rank {rank}: MPI_Allreduce returned rc={rc}, result={}; the call came back",
+        i32::from_le_bytes(recv)
+    );
     unsafe {
         ffi::MPI_Finalize();
     }
@@ -330,17 +398,31 @@ fn fatal() {
 }
 
 fn standalone() {
+    let mut universe = None;
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        mpi::initialize_with_threading(Threading::Funneled).is_some()
+        universe = mpi::initialize_with_threading(Threading::Funneled).map(|(u, _)| u);
     }));
     match outcome {
-        Ok(initialized) => {
-            println!("standalone: initialize_with_threading returned normally (initialized={initialized}); no table check stopped it");
+        Ok(()) => {
+            println!(
+                "standalone: initialize_with_threading returned normally (initialized={}); no table check stopped it",
+                universe.is_some()
+            );
+            // What the first user of a Fortran type then gets, with the default handler.
+            let world = ffi::RSMPI_COMM_WORLD();
+            let send = 1i32.to_le_bytes();
+            let mut recv = [0u8; 4];
             let rc = unsafe {
-                let mut size: c_int = -1;
-                ffi::MPI_Type_size(ffi::RSMPI_INTEGER(), &mut size)
+                ffi::MPI_Allreduce(
+                    send.as_ptr() as *const c_void,
+                    recv.as_mut_ptr() as *mut c_void,
+                    1,
+                    ffi::RSMPI_INTEGER(),
+                    ffi::RSMPI_SUM(),
+                    world,
+                )
             };
-            println!("standalone: MPI_Type_size(MPI_INTEGER) afterwards: rc={rc}");
+            println!("standalone: MPI_Allreduce(SUM, MPI_INTEGER) afterwards: rc={rc}");
         }
         Err(payload) => {
             #[cfg(pr20)]
@@ -391,6 +473,7 @@ fn main() {
     }
     match mode.as_str() {
         "fatal" => fatal(),
+        "fatal-reduce" => fatal_reduce(),
         "survey" => survey(),
         "standalone" => standalone(),
         #[cfg(pr20)]

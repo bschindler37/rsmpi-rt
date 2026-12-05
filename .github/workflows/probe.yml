@@ -73,7 +73,7 @@ jobs:
           export PATH="$PREFIX/bin:$PATH" MPI_NATIVE_LIB="$PREFIX/lib/libmpi.so.12"
           bin=$(cargo test --no-default-features --features mpi-native-sys-backend --test probe_fortran_types --no-run --message-format=json | sed -n 's/.*"executable":"\([^"]*probe_fortran_types[^"]*\)".*/\1/p' | tail -1)
           echo "probe binary: $bin"
-          for mode in fatal survey standalone check; do
+          for mode in fatal fatal-reduce survey standalone check; do
             echo "################ mode $mode"
             if [ "$mode" = check ] && [ "${{ matrix.target }}" != pr20 ]; then echo "(not built on main)"; continue; fi
             timeout 120 mpiexec -n 2 "$bin" $mode 2>&1 || echo "---- exit status $? ----"
