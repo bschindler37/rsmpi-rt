@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the MPI-IO calls that write no `MPI_Status`: `MPI_File_open`,
+`MPI_File_close`, `MPI_File_delete`, `MPI_File_set_size`, `MPI_File_get_size`,
+`MPI_File_preallocate`, `MPI_File_get_amode`, `MPI_File_seek`, `MPI_File_get_position`,
+`MPI_File_get_byte_offset`, `MPI_File_set_view`, `MPI_File_get_view` (predefined types only),
+`MPI_File_get_type_extent`, `MPI_File_set_atomicity`, `MPI_File_get_atomicity`, `MPI_File_sync`,
+`MPI_File_get_group`, `MPI_File_get_info`, `MPI_File_set_info`, `MPI_File_get_errhandler` and
+`MPI_File_set_errhandler`, with `RSMPI_FILE_NULL`, `RSMPI_MODE_CREATE`, `_RDONLY`, `_RDWR`,
+`_EXCL`, `_DELETE_ON_CLOSE` and `_APPEND`, and `RSMPI_SEEK_SET`, `_CUR` and `_END`. `thunk!` has
+two new kinds, `f` (an `MPI_File` by value) and `fp` (an `MPI_File *`): `MPI_File` is a pointer in
+all three families, MPICH's ROMIO included, so it is passed through and never narrowed to a
+32-bit handle. The generator opens an MPI-IO name only from an allowlist (`FILE_NAMES` in
+`gen/classify_stubs.py`), and the new `mpi_io` scenario exercises every carried name and constant.
+Reads and writes, the shared file pointer, split collectives, nonblocking I/O, `RSMPI_MODE_WRONLY`,
+`_UNIQUE_OPEN` and `_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs.
+
 `thunk!` in `mpi-native-sys` has two new argument kinds for single-handle out-pointers: `ho` (only
 written) and `hio` (passed in and written back). On MPICH the handle goes through a `c_int` slot
 that is copied to the caller only when the call returns 0, so a failed call never changes the

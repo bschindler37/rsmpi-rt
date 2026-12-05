@@ -89,9 +89,19 @@ MPICH encodes the size of several datatypes in its handle, and `configure` decid
 C `short`/`int`/`long` types). The MPICH table pins the values of an LP64 Linux build with
 default-kind `gfortran`; on an MPICH built without Fortran, with `-fdefault-integer-8` or with
 another `long double`, those accessors return handles that library does not have.
-MPI-IO (`MPI_File_*`) is not carried: `MPI_File` is a pointer handle in MPICH. Integer constants
-pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_MODE_*`,
-`MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, ...) are still stubs. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
+MPI-IO is carried only where no `MPI_Status` is written: `MPI_File_open`, `_close`, `MPI_File_delete`,
+`_set_size`, `_get_size`, `_preallocate`, `_get_amode`, `_seek`, `_get_position`, `_get_byte_offset`,
+`_set_view`, `_get_view` (predefined types only), `_get_type_extent`, `_set_atomicity`,
+`_get_atomicity`, `_sync`, `_get_group`, `_get_info`, `_set_info`, `_get_errhandler` and
+`_set_errhandler`, with `RSMPI_FILE_NULL`, the file modes `RSMPI_MODE_CREATE`, `_RDONLY`, `_RDWR`,
+`_EXCL`, `_DELETE_ON_CLOSE` and `_APPEND`, and `RSMPI_SEEK_SET`, `_CUR` and `_END`. `MPI_File` is a
+pointer in every family (ROMIO's `ADIOI_FileD *` in MPICH too), so it is never narrowed to a 32-bit
+handle. The reads and writes (they return an `MPI_Status`), the shared file pointer, split
+collectives, nonblocking I/O, `MPI_Register_datarep`, `RSMPI_MODE_WRONLY`, `RSMPI_MODE_UNIQUE_OPEN`,
+`RSMPI_MODE_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs. An MPICH built without ROMIO
+exports no `MPI_File_*` symbol, so a carried name panics there. Integer constants
+pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_LOCK_*`,
+`MPI_COMBINER_*`, `MPI_ROOT`, ...) are still stubs. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
 increments `mpi_native_sys::stub_hits()`. `ci/run-native-scenarios.sh` runs the scenarios under
 `mpiexec` on whatever MPI library is installed, checks that the library exports every carried
 symbol, and runs `tests/native_abort.rs` (the `MPI_Abort` refusal under a host, the real abort
