@@ -57,6 +57,7 @@ OUT_HANDLE_KINDS = {
     "MPI_Info_create": {"info": "ho"},
     "MPI_Info_dup": {"newinfo": "ho"},
     "MPI_Info_free": {"info": "hio"},
+    "MPI_Type_match_size": {"datatype": "ho"},
 }
 
 # Sentinel-carrying pointer arguments, by parameter name.
