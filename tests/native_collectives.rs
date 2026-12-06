@@ -1072,6 +1072,16 @@ fn file_open(comm: ffi::MPI_Comm, path: &Path, amode: c_int) -> (c_int, ffi::MPI
     (rc, fh)
 }
 
+/// The error class of a return code (`MPI_Error_class`).
+fn error_class(rc: c_int) -> c_int {
+    let mut class: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Error_class(rc, &mut class) },
+        "MPI_Error_class",
+    );
+    class
+}
+
 fn file_close(fh: &mut ffi::MPI_File) {
     check(unsafe { ffi::MPI_File_close(fh) }, "MPI_File_close");
     assert_eq!(
@@ -1241,14 +1251,17 @@ fn mpi_io(comm: &SimpleCommunicator) {
         unsafe { ffi::MPI_File_set_errhandler(fh, ffi::RSMPI_ERRORS_ARE_FATAL()) },
         "MPI_File_set_errhandler",
     );
-    assert_eq!(
-        file_errhandler(fh),
-        ffi::RSMPI_ERRORS_ARE_FATAL(),
-        "set_errhandler took effect"
-    );
+    // Restored before the assertion, so a failed assertion does not leave a fatal handler on
+    // the file (a later error would abort instead of returning).
+    let replaced = file_errhandler(fh);
     check(
         unsafe { ffi::MPI_File_set_errhandler(fh, ffi::RSMPI_ERRORS_RETURN()) },
         "MPI_File_set_errhandler",
+    );
+    assert_eq!(
+        replaced,
+        ffi::RSMPI_ERRORS_ARE_FATAL(),
+        "set_errhandler took effect"
     );
 
     // 5. The file's group (`ho`) is a new object: it has the communicator's size and rank, and
@@ -1426,8 +1439,12 @@ fn mpi_io(comm: &SimpleCommunicator) {
         );
         assert!(!shared.exists(), "MPI_File_delete removed the file");
         let rc = unsafe { ffi::MPI_File_delete(name.as_ptr(), info_null) };
-        // Until the file error classes are carried: any failure. The class is ERR_NO_SUCH_FILE.
         assert_ne!(rc, ffi::RSMPI_SUCCESS(), "deleting a missing file");
+        assert_eq!(
+            error_class(rc),
+            ffi::RSMPI_ERR_NO_SUCH_FILE(),
+            "class of deleting a missing file"
+        );
     }
     comm.barrier();
 
@@ -1442,8 +1459,12 @@ fn mpi_io(comm: &SimpleCommunicator) {
 
     // MODE_EXCL: the file exists, so the open fails and writes no handle; a fresh name opens.
     let (rc, fh) = file_open(selfc, &own, create | excl | rdwr);
-    // Until the file error classes are carried: any failure. The class is ERR_FILE_EXISTS.
     assert_ne!(rc, ffi::RSMPI_SUCCESS(), "MODE_EXCL on an existing file");
+    assert_eq!(
+        error_class(rc),
+        ffi::RSMPI_ERR_FILE_EXISTS(),
+        "class of MODE_EXCL on an existing file"
+    );
     assert_eq!(fh, ffi::RSMPI_FILE_NULL(), "a failed open writes no handle");
     let (rc, mut fh) = file_open(selfc, &fresh, create | excl | rdwr);
     check(rc, "MPI_File_open (EXCL, fresh)");

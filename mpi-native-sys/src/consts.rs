@@ -297,7 +297,9 @@ impl Consts {
                 tag_ub: 0x6440_0001,
                 appnum: 0x6440_000d,
                 universe_size: 0x6440_0009,
-                // ROMIO `mpio.h.in` (MPICH 4.3.2): literals, not configure-dependent.
+                // ROMIO `src/mpi/romio/include/mpio.h.in` at tag `v4.3.2` (`pmodels/mpich`,
+                // L85-L107): literals, not configure-dependent. `MPI_FILE_NULL` is
+                // `((MPI_File)0)` there (L101).
                 mode_create: 1,
                 mode_rdonly: 2,
                 mode_rdwr: 8,
@@ -476,7 +478,7 @@ impl Consts {
                 group_empty: 0x109,
                 errors_are_fatal: 0x141,
                 errors_return: 0x143,
-                // `((MPI_File)0x00000118)` in the standard ABI `mpi.h`.
+                // `((MPI_File)0x00000118)` in `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h` (L77).
                 file_null: 0x118,
                 status_ignore: 0,
                 in_place: 1,
@@ -493,7 +495,8 @@ impl Consts {
                 tag_ub: 501,
                 appnum: 505,
                 universe_size: 507,
-                // Standard ABI `mpi.h` (`d224b2bf`), the same as MPICH 5 `mpi_abi.h`.
+                // `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h` (L302-L310, L407-L413); the same
+                // values as `src/binding/abi/mpi_abi.h` at MPICH tag `v5.0.0`.
                 mode_create: 2,
                 mode_rdonly: 16,
                 mode_rdwr: 32,
@@ -673,7 +676,8 @@ impl Consts {
                 errors_are_fatal: addr("ompi_mpi_errors_are_fatal"),
                 errors_return: addr("ompi_mpi_errors_return"),
                 // `MPI_FILE_NULL` is `&ompi_mpi_file_null`, defined unconditionally in
-                // `ompi/file/file.c` (4.1.6 and 5.0.10), so the eager lookup is safe.
+                // `ompi/file/file.c` (tags `v4.1.6` L48 and `v5.0.10` L50), so the eager lookup
+                // is safe.
                 file_null: addr("ompi_mpi_file_null"),
                 status_ignore: 0,
                 in_place: 1,
@@ -692,7 +696,8 @@ impl Consts {
                 tag_ub: 0,
                 appnum: 4,
                 universe_size: 6,
-                // Open MPI 5.0.10 `mpi.h.in`: literals, the same as MPICH's ROMIO.
+                // `open-mpi/ompi` tag `v5.0.10`, `ompi/include/mpi.h.in` (L588-L602): literals,
+                // the same as MPICH's ROMIO.
                 mode_create: 1,
                 mode_rdonly: 2,
                 mode_rdwr: 8,
