@@ -63,6 +63,7 @@ constant!(
     MPI_Errhandler,
     errors_return
 );
+constant!(RSMPI_FILE_NULL, RSMPI_FILE_NULL_fn, MPI_File, file_null);
 
 constant!(RSMPI_ANY_SOURCE, RSMPI_ANY_SOURCE_fn, c_int, any_source);
 constant!(RSMPI_ANY_TAG, RSMPI_ANY_TAG_fn, c_int, any_tag);
@@ -100,6 +101,20 @@ constant!(
     c_int,
     universe_size
 );
+constant!(RSMPI_MODE_CREATE, RSMPI_MODE_CREATE_fn, c_int, mode_create);
+constant!(RSMPI_MODE_RDONLY, RSMPI_MODE_RDONLY_fn, c_int, mode_rdonly);
+constant!(RSMPI_MODE_RDWR, RSMPI_MODE_RDWR_fn, c_int, mode_rdwr);
+constant!(RSMPI_MODE_EXCL, RSMPI_MODE_EXCL_fn, c_int, mode_excl);
+constant!(
+    RSMPI_MODE_DELETE_ON_CLOSE,
+    RSMPI_MODE_DELETE_ON_CLOSE_fn,
+    c_int,
+    mode_delete_on_close
+);
+constant!(RSMPI_MODE_APPEND, RSMPI_MODE_APPEND_fn, c_int, mode_append);
+constant!(RSMPI_SEEK_SET, RSMPI_SEEK_SET_fn, c_int, seek_set);
+constant!(RSMPI_SEEK_CUR, RSMPI_SEEK_CUR_fn, c_int, seek_cur);
+constant!(RSMPI_SEEK_END, RSMPI_SEEK_END_fn, c_int, seek_end);
 constant!(RSMPI_IDENT, RSMPI_IDENT_fn, c_int, ident);
 constant!(RSMPI_CONGRUENT, RSMPI_CONGRUENT_fn, c_int, congruent);
 constant!(RSMPI_SIMILAR, RSMPI_SIMILAR_fn, c_int, similar);

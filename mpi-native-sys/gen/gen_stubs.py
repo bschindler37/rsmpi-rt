@@ -97,7 +97,13 @@ header = (
     "// through untranslated, because the RSMPI_* accessors already return the identified\n"
     "// family's values; callers must take them from those accessors, never hard-code them.\n"
     "// Several accessors these thunks need (MPI_MODE_*, MPI_LOCK_*, MPI_SEEK_*, MPI_COMBINER_*,\n"
-    "// MPI_ROOT, ...) are still stubs, so such calls panic at the accessor until the constants PR.\n\n"
+    "// MPI_ROOT, ...) are still stubs, so such calls panic at the accessor until the constants PR.\n"
+    "// The MPI-IO thunks are an exception: `MPI_FILE_NULL`, the carried file modes and `MPI_SEEK_*`\n"
+    "// have accessors (see `coverage.md` for the modes that stay stubs).\n"
+    "//\n"
+    "// `MPI_File` is a pointer in all three families (ROMIO's `ADIOI_FileD *` in MPICH too), so it\n"
+    "// has its own kinds: `f` (by value) and `fp` (`MPI_File *`, written or updated by the library),\n"
+    "// and only the names in `FILE_NAMES` of `classify_stubs.py` are emitted.\n\n"
 )
 (out_dir / "generated_thunks.rs").write_text(rustfmt(header + "\n".join(thunks) + "\n"))
 (out_dir / "stubs.rs").write_text(rustfmt(out.getvalue()))
