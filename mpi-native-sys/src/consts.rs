@@ -6,6 +6,13 @@
 //! v4.2.3: identical); Intel MPI 2021.19 headers; Open MPI v4.1.6 `ompi/include/mpi.h.in` and
 //! binary; standard ABI `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h`.
 //!
+//! The pointer sentinels `MPI_IN_PLACE`, `MPI_UNWEIGHTED` and `MPI_WEIGHTS_EMPTY` are the family's
+//! own values too: MPICH 4.3.2 `src/include/mpi.h.in` (`(void *) -1`; `extern int * const`
+//! variables, whose **contents** are read, see [`Consts::unweighted`]), Open MPI 5.0.10
+//! `ompi/include/mpi.h.in` (`1`, `2`, `3`) and the standard ABI header (`1`, `10`, `11`).
+//! `MPI_STATUS_IGNORE` is the neutral null for callers; `status_ignore` is the value the thunks
+//! substitute.
+//!
 //! MPICH's `configure` writes the size of many datatypes into the handle (`0x4c00<size><index>`),
 //! and `MPI_DATATYPE_NULL` when the size is 0 or unknown (`PAC_SET_MPI_TYPE` in
 //! `confdb/aclocal_datatype.m4`). The MPICH table pins the values of an LP64 Linux build with
@@ -51,6 +58,14 @@ pub struct Consts {
     pub errors_return: usize,
     /// `MPI_STATUS_IGNORE` as the family's C library expects it (address value).
     pub status_ignore: usize,
+    /// `MPI_IN_PLACE` as the family's C library expects it (pointer value).
+    pub in_place: usize,
+    /// `MPI_UNWEIGHTED` (pointer value). MPICH exports it as an `int * const` variable, so
+    /// [`Consts::for_family`] leaves it 0 for MPICH and the loader fills in the variable's
+    /// contents (`Consts::resolve_variable_contents`).
+    pub unweighted: usize,
+    /// `MPI_WEIGHTS_EMPTY` (pointer value; see [`Consts::unweighted`]).
+    pub weights_empty: usize,
     pub any_source: c_int,
     pub any_tag: c_int,
     pub proc_null: c_int,
@@ -251,6 +266,9 @@ impl Consts {
                 errors_are_fatal: 0x5400_0000,
                 errors_return: 0x5400_0001,
                 status_ignore: 1,
+                in_place: usize::MAX,
+                unweighted: 0,
+                weights_empty: 0,
                 any_source: -2,
                 any_tag: -1,
                 proc_null: -1,
@@ -432,6 +450,9 @@ impl Consts {
                 errors_are_fatal: 0x141,
                 errors_return: 0x143,
                 status_ignore: 0,
+                in_place: 1,
+                unweighted: 10,
+                weights_empty: 11,
                 any_source: -1,
                 any_tag: -2,
                 proc_null: -3,
@@ -613,6 +634,9 @@ impl Consts {
                 errors_are_fatal: addr("ompi_mpi_errors_are_fatal"),
                 errors_return: addr("ompi_mpi_errors_return"),
                 status_ignore: 0,
+                in_place: 1,
+                unweighted: 2,
+                weights_empty: 3,
                 any_source: -1,
                 any_tag: -1,
                 proc_null: -2,
@@ -783,6 +807,29 @@ impl Consts {
                 status_offsets: (0, 4, 8),
             },
         }
+    }
+
+    /// MPICH only: set `unweighted` and `weights_empty` to the pointer values stored in the
+    /// library's `MPI_UNWEIGHTED` and `MPI_WEIGHTS_EMPTY` variables (`extern int * const`);
+    /// `addr` resolves a symbol to its address, or 0 when it is missing (the field then stays 0
+    /// and the loader reports the missing symbol). A no-op for the other families, whose values
+    /// are literals.
+    ///
+    /// # Safety
+    ///
+    /// For [`Family::Mpich`], `addr` must return 0 or the address of a live pointer-sized
+    /// variable.
+    pub(crate) unsafe fn resolve_variable_contents(
+        &mut self,
+        family: Family,
+        mut addr: impl FnMut(&str) -> usize,
+    ) {
+        if family != Family::Mpich {
+            return;
+        }
+        let read = |a: usize| if a == 0 { 0 } else { *(a as *const usize) };
+        self.unweighted = read(addr("MPI_UNWEIGHTED"));
+        self.weights_empty = read(addr("MPI_WEIGHTS_EMPTY"));
     }
 
     /// Whether `handle` may be passed to MPI as a communicator: not `0`, not the family's
@@ -1114,6 +1161,41 @@ mod tests {
             (o.io, o.host, o.wtime_is_global, o.lastusedcode),
             (2, 1, 3, 5)
         );
+    }
+
+    #[test]
+    fn pointer_sentinels_hold_the_family_value() {
+        // MPICH 4.3.2 `src/include/mpi.h.in`: `MPI_IN_PLACE` is `(void *) -1`;
+        // `MPI_UNWEIGHTED` and `MPI_WEIGHTS_EMPTY` are `extern int * const` variables, whose
+        // contents the loader step reads (here from local variables).
+        let (cell_a, cell_b) = (0x46618_usize, 0x22284_usize);
+        let mut m = Consts::for_family(Family::Mpich, |_| unreachable!());
+        assert_eq!(m.in_place, usize::MAX);
+        let mut asked = Vec::new();
+        // SAFETY: the closure returns the addresses of the live locals above.
+        unsafe {
+            m.resolve_variable_contents(Family::Mpich, |n| {
+                asked.push(n.to_string());
+                match n {
+                    "MPI_UNWEIGHTED" => &cell_a as *const usize as usize,
+                    _ => &cell_b as *const usize as usize,
+                }
+            })
+        };
+        assert_eq!(asked, ["MPI_UNWEIGHTED", "MPI_WEIGHTS_EMPTY"]);
+        assert_eq!((m.unweighted, m.weights_empty), (cell_a, cell_b));
+        // A missing symbol (address 0) is not dereferenced.
+        let mut missing = Consts::for_family(Family::Mpich, |_| unreachable!());
+        unsafe { missing.resolve_variable_contents(Family::Mpich, |_| 0) };
+        assert_eq!((missing.unweighted, missing.weights_empty), (0, 0));
+        // Open MPI 5.0.10 `ompi/include/mpi.h.in` and the standard ABI header: literals, and the
+        // loader step leaves them alone.
+        let mut a = Consts::for_family(Family::StandardAbi, |_| unreachable!());
+        unsafe { a.resolve_variable_contents(Family::StandardAbi, |_| unreachable!()) };
+        assert_eq!((a.in_place, a.unweighted, a.weights_empty), (1, 10, 11));
+        let mut o = Consts::for_family(Family::OpenMpi, |_| 0x1000);
+        unsafe { o.resolve_variable_contents(Family::OpenMpi, |_| unreachable!()) };
+        assert_eq!((o.in_place, o.unweighted, o.weights_empty), (1, 2, 3));
     }
 
     #[test]
