@@ -37,47 +37,116 @@ pub use functions::*;
 pub use stubs::*;
 pub use types::*;
 
-/// The panic payload of a stub: the named MPI function is outside the carried surface.
+/// The panic payload of an unsupported call: the named MPI function cannot be used, and
+/// [`reason`](UnsupportedMpiCall::reason) says why.
 ///
 /// ```
-/// let p = mpi_native_sys::UnsupportedMpiCall { name: "Alltoall" };
+/// use mpi_native_sys::{UnsupportedMpiCall, UnsupportedReason};
+///
+/// let stub = UnsupportedMpiCall::new("Alltoall", UnsupportedReason::Stub);
 /// assert_eq!(
-///     p.to_string(),
+///     stub.to_string(),
 ///     "MPI_Alltoall is outside tenferro's native MPI surface"
 /// );
+/// let refused = UnsupportedMpiCall::new("Abort", UnsupportedReason::Refused);
+/// assert_eq!(
+///     refused.to_string(),
+///     "MPI_Abort is refused while a host owns MPI"
+/// );
+/// let missing = UnsupportedMpiCall::new("Cart_rank", UnsupportedReason::NotExported);
+/// assert_eq!(
+///     missing.to_string(),
+///     "MPI_Cart_rank is not exported by the loaded MPI library"
+/// );
 /// ```
+///
+/// `#[non_exhaustive]`, so other crates build one with [`UnsupportedMpiCall::new`] and fields
+/// can be added without a breaking change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct UnsupportedMpiCall {
     /// The function's name without the `MPI_` prefix where it has one.
     pub name: &'static str,
+    /// Why the call is unsupported.
+    pub reason: UnsupportedReason,
+}
+
+/// Why an [`UnsupportedMpiCall`] was raised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UnsupportedReason {
+    /// A generated stub: the name is outside the carried surface.
+    Stub,
+    /// Refused on purpose while a host owns MPI (today only `MPI_Abort`).
+    Refused,
+    /// A carried name that the loaded library does not export. Nothing raises this yet; it is
+    /// reserved for the lookup of carried symbols.
+    NotExported,
+}
+
+impl UnsupportedMpiCall {
+    /// A payload for `name` (without the `MPI_` prefix) with the given reason.
+    pub const fn new(name: &'static str, reason: UnsupportedReason) -> Self {
+        Self { name, reason }
+    }
 }
 
 impl std::fmt::Display for UnsupportedMpiCall {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "MPI_{} is outside tenferro's native MPI surface",
-            self.name
-        )
+        match self.reason {
+            UnsupportedReason::Stub => write!(
+                f,
+                "MPI_{} is outside tenferro's native MPI surface",
+                self.name
+            ),
+            UnsupportedReason::Refused => {
+                write!(f, "MPI_{} is refused while a host owns MPI", self.name)
+            }
+            UnsupportedReason::NotExported => write!(
+                f,
+                "MPI_{} is not exported by the loaded MPI library",
+                self.name
+            ),
+        }
     }
 }
 
 static STUB_HITS: AtomicUsize = AtomicUsize::new(0);
 
-/// How many stubs have been entered in this process. The scenarios assert this stays zero,
-/// so a tenferro path that reaches a stub fails CI instead of a user's session.
+/// How many unsupported calls have been raised in this process, of every
+/// [`UnsupportedReason`]. The scenarios assert this stays zero, so a tenferro path that
+/// reaches a stub fails CI instead of a user's session.
 pub fn stub_hits() -> usize {
     STUB_HITS.load(Ordering::SeqCst)
 }
 
-/// Enter a stub: count it and panic with a typed payload.
-pub(crate) fn stub(name: &'static str) -> ! {
+/// The one place that counts and panics with a typed payload.
+fn raise(name: &'static str, reason: UnsupportedReason) -> ! {
     STUB_HITS.fetch_add(1, Ordering::SeqCst);
     let short = name
         .strip_prefix("MPI_")
         .or_else(|| name.strip_prefix("RSMPI_"))
         .unwrap_or(name);
-    std::panic::panic_any(UnsupportedMpiCall { name: short })
+    std::panic::panic_any(UnsupportedMpiCall::new(short, reason))
+}
+
+/// Enter a stub.
+pub(crate) fn stub(name: &'static str) -> ! {
+    raise(name, UnsupportedReason::Stub)
+}
+
+/// Raise the refusal of `name`.
+pub(crate) fn refuse(name: &'static str) -> ! {
+    raise(name, UnsupportedReason::Refused)
+}
+
+/// The calls refused while a host owns MPI.
+const REFUSED_WHILE_HOST_OWNS: &[&str] = &["MPI_Abort"];
+
+/// Whether `name` is refused on `lib`. It works on the library it is given and never loads
+/// one, so a query cannot switch the refusal off by loading a library itself.
+pub(crate) fn refused(lib: &loader::Loaded, name: &str) -> bool {
+    lib.host_owned() && REFUSED_WHILE_HOST_OWNS.contains(&name)
 }
 
 #[cfg(test)]
@@ -140,6 +209,7 @@ mod tests {
             let err = std::panic::catch_unwind(call).unwrap_err();
             let hit = err.downcast::<UnsupportedMpiCall>().expect("typed payload");
             assert_eq!(hit.name, name);
+            assert_eq!(hit.reason, UnsupportedReason::Stub, "MPI_{name}");
             assert!(stub_hits() > before, "MPI_{name} was not counted");
         }
     }

@@ -124,7 +124,8 @@ Some names are refused on purpose, not because they are missing. They are real f
 loaded library that a Rust library must not call on a host's behalf.
 
 * `MPI_Abort` terminates every process of the job. While a host owns MPI, it panics with
-  `UnsupportedMpiCall` and increments `stub_hits()`, like a stub. A host owns MPI when the MPI library
+  `UnsupportedMpiCall` with `reason: UnsupportedReason::Refused` (a stub has `Stub`) and increments
+  `stub_hits()`, which counts every reason. A host owns MPI when the MPI library
   was already in the process at the first lookup. When the backend loaded the library itself (the
   standalone path: `MPI_NATIVE_LIB` or the soname search), `MPI_Abort` is the real call. This
   follows who loaded the library, not who called `MPI_Init`: a host that has loaded MPI but not
