@@ -2778,9 +2778,10 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
     // The 10 significant bytes of the sum of `inputs` if the 16 bytes were another 16-byte
     // layout: a pair of `f64` (`MPI_C_DOUBLE_COMPLEX`), an `i128`, or an IEEE binary128 (whose
     // sum is the `i128` sum here: the 6 padding bytes are zero, so every input is a subnormal).
-    // The values below are chosen so that none of them gives the x87 bytes at any rank count
-    // up to the bound; this asserts it, so that the SUM would fail under a swapped accessor of
-    // such a layout, not only under a swapped name.
+    // The values below are chosen so that none of them gives the x87 bytes; the SUM below
+    // asserts it for the rank count of this run only (CI runs 2 and 4), not for every count up
+    // to the bound, so that the SUM would fail under a swapped accessor of such a layout, not
+    // only under a swapped name.
     let other_layouts = |inputs: &[LongDouble]| -> [[u8; 10]; 2] {
         let (mut lo, mut hi, mut int) = (0f64, 0f64, 0u128);
         for v in inputs {
