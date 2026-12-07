@@ -2778,10 +2778,10 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
     // The 10 significant bytes of the sum of `inputs` if the 16 bytes were another 16-byte
     // layout: a pair of `f64` (`MPI_C_DOUBLE_COMPLEX`), an `i128`, or an IEEE binary128 (whose
     // sum is the `i128` sum here: the 6 padding bytes are zero, so every input is a subnormal).
-    // The values below are chosen so that none of them gives the x87 bytes; the SUM below
-    // asserts it for the rank count of this run only (CI runs 2 and 4), not for every count up
-    // to the bound, so that the SUM would fail under a swapped accessor of such a layout, not
-    // only under a swapped name.
+    // The values below are chosen so that none of them gives the x87 bytes, so that the SUM
+    // would fail under a swapped accessor of such a layout, not only under a swapped name. The
+    // `assert_ne` loop below asserts it for every rank count from 2 to the bound, in this run:
+    // it is arithmetic on encoded values and needs no launched ranks.
     let other_layouts = |inputs: &[LongDouble]| -> [[u8; 10]; 2] {
         let (mut lo, mut hi, mut int) = (0f64, 0f64, 0u128);
         for v in inputs {
@@ -2801,15 +2801,22 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
 
     // SUM: `2^60 + rank` needs 61 mantissa bits, so a reduction that went through `f64` (53
     // bits) would lose the rank; the sum is not a power of two.
-    let all: Vec<LongDouble> = (0..ranks).map(|r| encode(BASE + r)).collect();
-    let expected = encode(BASE * ranks + rank_sum);
-    for other in other_layouts(&all) {
-        assert_ne!(
-            other,
-            expected.significant(),
-            "long double sum: the inputs do not tell x87 from another 16-byte layout"
-        );
+    let bound = (2..)
+        .take_while(|&n: &i128| BASE * n + n * (n - 1) / 2 < 1 << 64)
+        .last()
+        .unwrap_or(1);
+    for count in 2..=bound {
+        let inputs: Vec<LongDouble> = (0..count).map(|r| encode(BASE + r)).collect();
+        let x87_sum = encode(BASE * count + count * (count - 1) / 2);
+        for other in other_layouts(&inputs) {
+            assert_ne!(
+                other,
+                x87_sum.significant(),
+                "long double sum, {count} ranks: the inputs do not tell x87 from another 16-byte layout"
+            );
+        }
     }
+    let expected = encode(BASE * ranks + rank_sum);
     let got = raw_all_reduce(
         comm,
         encode(BASE + rank as i128),

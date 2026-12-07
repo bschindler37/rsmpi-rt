@@ -166,9 +166,9 @@ accessor reads the identified family's table. Five new scenarios in `tests/nativ
 exercise them under `mpiexec`. The other `RSMPI_COMBINER_*` stay stubs.
 
 `ci/run-native-scenarios.sh` now fails a main run (2 and 4 ranks) whose log has any line containing
-`: NOT EXERCISED:`. A scenario that cannot run its check prints that line and still passes, so a leg could
-silently stop exercising a check; no leg prints one today. A library that legitimately lacks a check must add
-an explicit allowance to the script in the same change.
+`: NOT EXERCISED:`. A scenario that cannot run its check prints that line and still passes, so a leg
+could silently stop exercising a check; no leg prints one today. A library that legitimately lacks a
+check must add an explicit allowance to the script in the same change.
 
 ## 0.9.0
 
