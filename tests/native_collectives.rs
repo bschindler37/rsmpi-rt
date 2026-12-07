@@ -49,11 +49,12 @@
 
 use std::{
     collections::HashSet,
-    ffi::CStr,
+    ffi::{CStr, CString},
     io::Write,
     mem::{size_of, ManuallyDrop},
     os::raw::{c_char, c_int, c_long, c_short, c_uint, c_void},
     panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+    path::{Path, PathBuf},
     ptr,
     sync::{Arc, Condvar, Mutex},
     thread::{self, JoinHandle},
@@ -100,6 +101,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("errors_return", errors_return),
     ("out_handles", out_handles),
     ("predefined_datatypes", predefined_datatypes),
+    ("mpi_io", mpi_io),
     (
         "all_reduce_arithmetic_and_bit_ops",
         all_reduce_arithmetic_and_bit_ops,
@@ -1045,6 +1047,476 @@ fn out_handles(comm: &SimpleCommunicator) {
             );
         }
     }
+}
+
+/// Removes a file when dropped, also while a failed assertion unwinds (the run then leaves
+/// through `process::exit`, which runs no destructors, so the guards must fire first).
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn c_path(path: &Path) -> CString {
+    CString::new(path.to_str().expect("the temporary path is UTF-8")).expect("no NUL in a path")
+}
+
+/// `MPI_File_open`: the return code and the handle (`MPI_FILE_NULL` unless the call wrote one).
+fn file_open(comm: ffi::MPI_Comm, path: &Path, amode: c_int) -> (c_int, ffi::MPI_File) {
+    let mut fh = ffi::RSMPI_FILE_NULL();
+    let name = c_path(path);
+    let rc =
+        unsafe { ffi::MPI_File_open(comm, name.as_ptr(), amode, ffi::RSMPI_INFO_NULL(), &mut fh) };
+    (rc, fh)
+}
+
+/// The error class of a return code (`MPI_Error_class`).
+fn error_class(rc: c_int) -> c_int {
+    let mut class: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Error_class(rc, &mut class) },
+        "MPI_Error_class",
+    );
+    class
+}
+
+fn file_close(fh: &mut ffi::MPI_File) {
+    check(unsafe { ffi::MPI_File_close(fh) }, "MPI_File_close");
+    assert_eq!(
+        *fh,
+        ffi::RSMPI_FILE_NULL(),
+        "File_close writes MPI_FILE_NULL"
+    );
+}
+
+fn file_size(fh: ffi::MPI_File) -> ffi::MPI_Offset {
+    let mut size: ffi::MPI_Offset = -1;
+    check(
+        unsafe { ffi::MPI_File_get_size(fh, &mut size) },
+        "MPI_File_get_size",
+    );
+    size
+}
+
+fn file_position(fh: ffi::MPI_File) -> ffi::MPI_Offset {
+    let mut pos: ffi::MPI_Offset = -1;
+    check(
+        unsafe { ffi::MPI_File_get_position(fh, &mut pos) },
+        "MPI_File_get_position",
+    );
+    pos
+}
+
+fn file_seek(fh: ffi::MPI_File, offset: ffi::MPI_Offset, whence: c_int) -> ffi::MPI_Offset {
+    check(
+        unsafe { ffi::MPI_File_seek(fh, offset, whence) },
+        "MPI_File_seek",
+    );
+    file_position(fh)
+}
+
+fn file_amode(fh: ffi::MPI_File) -> c_int {
+    let mut amode: c_int = -1;
+    check(
+        unsafe { ffi::MPI_File_get_amode(fh, &mut amode) },
+        "MPI_File_get_amode",
+    );
+    amode
+}
+
+/// The handler of `file`, released again (the handle `MPI_File_get_errhandler` returns is a new
+/// reference, also for the predefined handlers).
+fn file_errhandler(file: ffi::MPI_File) -> ffi::MPI_Errhandler {
+    let mut handler: ffi::MPI_Errhandler = 0;
+    check(
+        unsafe { ffi::MPI_File_get_errhandler(file, &mut handler) },
+        "MPI_File_get_errhandler",
+    );
+    let seen = handler;
+    check(
+        unsafe { ffi::MPI_Errhandler_free(&mut handler) },
+        "MPI_Errhandler_free",
+    );
+    seen
+}
+
+/// The MPI-IO calls that write no `MPI_Status`: `fp` (`MPI_File_open`, `MPI_File_close`), `f`
+/// (every other call takes the file by value), `ho` (`get_group`, `get_info`, `get_view`,
+/// `get_errhandler`) and `hio` (`MPI_Group_free`, `MPI_Info_free`), and every file mode and
+/// `MPI_SEEK_*` accessor. `MPI_File` is a pointer in all three families (ROMIO's address in
+/// MPICH, a pointer to `ompi_file_t` in Open MPI), so a wrong kind shows up here as a panic or a
+/// failing call on MPICH. Files default to `MPI_ERRORS_RETURN`: a wrong value gives a nonzero
+/// return code, which `check` reports, instead of an abort.
+///
+/// Every rank opens the same shared file (collective calls over the scenario's communicator)
+/// under a name rank 0 chooses. The effect of each mode is tested on per-rank files over
+/// `MPI_COMM_SELF`, because whether every rank of a collective open sees the same error is not
+/// specified by the standard. The ranks share the temporary directory (one node, as in CI); a
+/// multi-node run would need a shared directory. Every file is removed by a guard, also when an
+/// assertion fails.
+fn mpi_io(comm: &SimpleCommunicator) {
+    let rank = comm.rank();
+    let size = comm.size();
+    let world = comm.as_raw();
+    let selfc = ffi::RSMPI_COMM_SELF();
+    let (create, rdonly, rdwr, excl, delete_on_close, append) = (
+        ffi::RSMPI_MODE_CREATE(),
+        ffi::RSMPI_MODE_RDONLY(),
+        ffi::RSMPI_MODE_RDWR(),
+        ffi::RSMPI_MODE_EXCL(),
+        ffi::RSMPI_MODE_DELETE_ON_CLOSE(),
+        ffi::RSMPI_MODE_APPEND(),
+    );
+    let info_null = ffi::RSMPI_INFO_NULL();
+    let int32 = ffi::RSMPI_INT32_T();
+
+    // The `MPI_Offset` width the crate assumes (i64) as a run-time check.
+    let mut offset_size: Count = -1;
+    check(
+        unsafe { ffi::MPI_Type_size(ffi::RSMPI_OFFSET(), &mut offset_size) },
+        "MPI_Type_size",
+    );
+    assert_eq!(
+        offset_size as usize,
+        size_of::<ffi::MPI_Offset>(),
+        "MPI_Offset width"
+    );
+
+    // Rank 0 chooses the name: the process, the time and the size of the run keep the 2-rank
+    // and 4-rank runs and concurrent jobs apart.
+    let mut name = [0u8; 256];
+    if rank == 0 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "rsmpi-native-io-{}-{nanos}-n{size}",
+            std::process::id()
+        ));
+        let text = path.to_str().expect("the temporary path is UTF-8");
+        assert!(text.len() < name.len(), "temporary path too long: {text}");
+        name[..text.len()].copy_from_slice(text.as_bytes());
+    }
+    comm.process_at_rank(0).broadcast_into(&mut name[..]);
+    let len = name
+        .iter()
+        .position(|b| *b == 0)
+        .expect("a NUL-terminated name");
+    let shared = PathBuf::from(std::str::from_utf8(&name[..len]).expect("a UTF-8 name"));
+    let per_rank =
+        |r: i32, suffix: &str| PathBuf::from(format!("{}.r{r}{suffix}", shared.display()));
+    let own = per_rank(rank, "");
+    let fresh = per_rank(rank, ".fresh");
+    let doomed = per_rank(rank, ".doc");
+    // Every rank guards the shared file and the files of every rank, so a rank that fails
+    // cleans up for peers the launcher kills before they reach their own guards. The barrier at
+    // the end keeps a fast rank from removing a file a slow rank still uses.
+    let _guards: Vec<RemoveOnDrop> = std::iter::once(shared.clone())
+        .chain(
+            (0..size).flat_map(|r| [per_rank(r, ""), per_rank(r, ".fresh"), per_rank(r, ".doc")]),
+        )
+        .map(RemoveOnDrop)
+        .collect();
+
+    // 1. `MPI_FILE_NULL` and the default handler: `f` and `ho`. An error is returned, not fatal.
+    assert_eq!(
+        file_errhandler(ffi::RSMPI_FILE_NULL()),
+        ffi::RSMPI_ERRORS_RETURN(),
+        "the default file error handler"
+    );
+
+    // 2. Collective open (`fp`, out).
+    if rank == 0 {
+        assert!(!shared.exists(), "{} is fresh", shared.display());
+    }
+    let (rc, mut fh) = file_open(world, &shared, create | rdwr);
+    check(rc, "MPI_File_open");
+    assert_ne!(fh, ffi::RSMPI_FILE_NULL(), "File_open wrote a handle");
+    if rank == 0 {
+        assert!(shared.exists(), "MODE_CREATE created the file");
+    }
+
+    // 3. The access mode given at open.
+    assert_eq!(file_amode(fh), create | rdwr, "get_amode");
+
+    // 4. The error handler of a file (`ho`), replaced and restored.
+    assert_eq!(
+        file_errhandler(fh),
+        ffi::RSMPI_ERRORS_RETURN(),
+        "a new file inherits MPI_ERRORS_RETURN"
+    );
+    check(
+        unsafe { ffi::MPI_File_set_errhandler(fh, ffi::RSMPI_ERRORS_ARE_FATAL()) },
+        "MPI_File_set_errhandler",
+    );
+    // Restored before the assertion, so a failed assertion does not leave a fatal handler on
+    // the file (a later error would abort instead of returning).
+    let replaced = file_errhandler(fh);
+    check(
+        unsafe { ffi::MPI_File_set_errhandler(fh, ffi::RSMPI_ERRORS_RETURN()) },
+        "MPI_File_set_errhandler",
+    );
+    assert_eq!(
+        replaced,
+        ffi::RSMPI_ERRORS_ARE_FATAL(),
+        "set_errhandler took effect"
+    );
+
+    // 5. The file's group (`ho`) is a new object: it has the communicator's size and rank, and
+    // `MPI_Group_free` (`hio`) writes `MPI_GROUP_NULL`.
+    let mut group = ffi::RSMPI_GROUP_NULL();
+    check(
+        unsafe { ffi::MPI_File_get_group(fh, &mut group) },
+        "MPI_File_get_group",
+    );
+    assert_ne!(group, ffi::RSMPI_GROUP_NULL(), "get_group wrote a handle");
+    let (mut gsize, mut grank): (Count, Count) = (-1, -1);
+    unsafe {
+        check(ffi::MPI_Group_size(group, &mut gsize), "MPI_Group_size");
+        check(ffi::MPI_Group_rank(group, &mut grank), "MPI_Group_rank");
+        check(ffi::MPI_Group_free(&mut group), "MPI_Group_free");
+    }
+    assert_eq!((gsize, grank), (size, rank), "the file's group");
+    assert_eq!(
+        group,
+        ffi::RSMPI_GROUP_NULL(),
+        "Group_free writes GROUP_NULL"
+    );
+
+    // 6. The file's info (`ho`) is a new object that must be freed. The number of hints differs
+    // per library (ROMIO reports its defaults), so only that it is a count. `set_info` is
+    // collective and Open MPI rejects `MPI_INFO_NULL` there, so it gets the info it handed out.
+    let mut info = info_null;
+    check(
+        unsafe { ffi::MPI_File_get_info(fh, &mut info) },
+        "MPI_File_get_info",
+    );
+    assert_ne!(info, info_null, "get_info wrote a handle");
+    let mut nkeys: Count = -1;
+    check(
+        unsafe { ffi::MPI_Info_get_nkeys(info, &mut nkeys) },
+        "MPI_Info_get_nkeys",
+    );
+    assert!(nkeys >= 0, "Info_get_nkeys {nkeys}");
+    check(
+        unsafe { ffi::MPI_File_set_info(fh, info) },
+        "MPI_File_set_info",
+    );
+    check(unsafe { ffi::MPI_Info_free(&mut info) }, "MPI_Info_free");
+    assert_eq!(info, info_null, "Info_free writes INFO_NULL");
+
+    // 7. Size: `MPI_Offset` by value and out. `preallocate` never shrinks. `get_size` is not
+    // collective and Open MPI's collective size changes do not wait for the other ranks, so a
+    // barrier keeps a fast rank's next size change from racing a slow rank's `get_size`.
+    check(
+        unsafe { ffi::MPI_File_set_size(fh, 100) },
+        "MPI_File_set_size",
+    );
+    assert_eq!(file_size(fh), 100, "get_size after set_size");
+    comm.barrier();
+    check(
+        unsafe { ffi::MPI_File_preallocate(fh, 200) },
+        "MPI_File_preallocate",
+    );
+    assert_eq!(file_size(fh), 200, "get_size after preallocate");
+    comm.barrier();
+
+    // 8. Truncation reaches the file system.
+    check(
+        unsafe { ffi::MPI_File_set_size(fh, 64) },
+        "MPI_File_set_size",
+    );
+    check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync");
+    comm.barrier();
+    assert_eq!(file_size(fh), 64, "get_size after truncation");
+    if rank == 0 {
+        assert_eq!(
+            std::fs::metadata(&shared).map(|m| m.len()).ok(),
+            Some(64),
+            "the length on disk"
+        );
+    }
+
+    // 9. The three `MPI_SEEK_*` values and the individual file pointer (default view: bytes).
+    let (set, cur, end) = (
+        ffi::RSMPI_SEEK_SET(),
+        ffi::RSMPI_SEEK_CUR(),
+        ffi::RSMPI_SEEK_END(),
+    );
+    assert_eq!(file_seek(fh, 10, set), 10, "SEEK_SET");
+    assert_eq!(file_seek(fh, 5, cur), 15, "SEEK_CUR");
+    assert_eq!(file_seek(fh, -4, end), 60, "SEEK_END");
+    let mut byte_offset: ffi::MPI_Offset = -1;
+    check(
+        unsafe { ffi::MPI_File_get_byte_offset(fh, 15, &mut byte_offset) },
+        "MPI_File_get_byte_offset",
+    );
+    assert_eq!(byte_offset, 15, "byte offset in the default view");
+
+    // 10. A view: 8 bytes of header, then `i32` elements. `set_view` resets the pointer and
+    // positions count elements. (The barrier: the `SEEK_END` above reads the size of 64.)
+    comm.barrier();
+    check(
+        unsafe { ffi::MPI_File_set_size(fh, 100) },
+        "MPI_File_set_size",
+    );
+    let native = b"native\0";
+    check(
+        unsafe { ffi::MPI_File_set_view(fh, 8, int32, int32, native.as_ptr().cast(), info_null) },
+        "MPI_File_set_view",
+    );
+    assert_eq!(file_position(fh), 0, "set_view resets the file pointer");
+    assert_eq!(file_seek(fh, 3, set), 3, "SEEK_SET in the view");
+    check(
+        unsafe { ffi::MPI_File_get_byte_offset(fh, 3, &mut byte_offset) },
+        "MPI_File_get_byte_offset",
+    );
+    assert_eq!(byte_offset, 8 + 3 * 4, "byte offset of element 3");
+    // (100 - 8) / 4 = 23 elements, so the last one is 22.
+    assert_eq!(file_seek(fh, -1, end), 22, "SEEK_END in the view");
+
+    // 11. `get_view` (two `ho` datatypes): predefined types come back as the same handles, which
+    // need no freeing in either library. The datarep buffer is larger than any library's
+    // `MPI_MAX_DATAREP_STRING` (Open MPI copies it unbounded).
+    let (mut disp, mut etype, mut filetype): (
+        ffi::MPI_Offset,
+        ffi::MPI_Datatype,
+        ffi::MPI_Datatype,
+    ) = (-1, ffi::RSMPI_DATATYPE_NULL(), ffi::RSMPI_DATATYPE_NULL());
+    let mut datarep = [0 as c_char; 512];
+    check(
+        unsafe {
+            ffi::MPI_File_get_view(
+                fh,
+                &mut disp,
+                &mut etype,
+                &mut filetype,
+                datarep.as_mut_ptr(),
+            )
+        },
+        "MPI_File_get_view",
+    );
+    assert_eq!(disp, 8, "view displacement");
+    assert_eq!((etype, filetype), (int32, int32), "view etype and filetype");
+    let datarep = unsafe { CStr::from_ptr(datarep.as_ptr()) };
+    assert_eq!(datarep.to_bytes(), b"native", "view data representation");
+
+    // 12. Extent of a type in the file's data representation.
+    let mut extent: ffi::MPI_Aint = -1;
+    check(
+        unsafe { ffi::MPI_File_get_type_extent(fh, int32, &mut extent) },
+        "MPI_File_get_type_extent",
+    );
+    assert_eq!(extent, 4, "type extent of i32");
+
+    // 13. Atomicity.
+    let mut flag: c_int = -1;
+    for want in [1, 0] {
+        check(
+            unsafe { ffi::MPI_File_set_atomicity(fh, want) },
+            "MPI_File_set_atomicity",
+        );
+        check(
+            unsafe { ffi::MPI_File_get_atomicity(fh, &mut flag) },
+            "MPI_File_get_atomicity",
+        );
+        assert_eq!(flag, want, "atomicity");
+    }
+
+    // 14. Close (`fp`, in/out) writes `MPI_FILE_NULL`.
+    file_close(&mut fh);
+
+    // Delete is not collective: rank 0, once everyone has closed. Deleting again fails, and the
+    // failure is returned (`MPI_FILE_NULL`'s handler is `MPI_ERRORS_RETURN`).
+    comm.barrier();
+    if rank == 0 {
+        let name = c_path(&shared);
+        check(
+            unsafe { ffi::MPI_File_delete(name.as_ptr(), info_null) },
+            "MPI_File_delete",
+        );
+        assert!(!shared.exists(), "MPI_File_delete removed the file");
+        let rc = unsafe { ffi::MPI_File_delete(name.as_ptr(), info_null) };
+        assert_ne!(rc, ffi::RSMPI_SUCCESS(), "deleting a missing file");
+        assert_eq!(
+            error_class(rc),
+            ffi::RSMPI_ERR_NO_SUCH_FILE(),
+            "class of deleting a missing file"
+        );
+    }
+    comm.barrier();
+
+    // The effect of each mode, on this rank's own files over MPI_COMM_SELF.
+    let (rc, mut fh) = file_open(selfc, &own, create | rdwr);
+    check(rc, "MPI_File_open (self)");
+    check(
+        unsafe { ffi::MPI_File_set_size(fh, 16) },
+        "MPI_File_set_size",
+    );
+    file_close(&mut fh);
+
+    // MODE_EXCL: the file exists, so the open fails and writes no handle; a fresh name opens.
+    let (rc, fh) = file_open(selfc, &own, create | excl | rdwr);
+    assert_ne!(rc, ffi::RSMPI_SUCCESS(), "MODE_EXCL on an existing file");
+    assert_eq!(
+        error_class(rc),
+        ffi::RSMPI_ERR_FILE_EXISTS(),
+        "class of MODE_EXCL on an existing file"
+    );
+    assert_eq!(fh, ffi::RSMPI_FILE_NULL(), "a failed open writes no handle");
+    let (rc, mut fh) = file_open(selfc, &fresh, create | excl | rdwr);
+    check(rc, "MPI_File_open (EXCL, fresh)");
+    file_close(&mut fh);
+
+    // MODE_RDONLY: the amode is reported, a size change fails and leaves the file alone.
+    let (rc, mut fh) = file_open(selfc, &own, rdonly);
+    check(rc, "MPI_File_open (RDONLY)");
+    assert_eq!(file_amode(fh), rdonly, "get_amode of a read-only file");
+    assert_eq!(file_size(fh), 16, "size of the existing file");
+    let rc = unsafe { ffi::MPI_File_set_size(fh, 4) };
+    // Any failure, and no class: the libraries disagree (MPICH reports its `MPI_ERR_READ_ONLY`,
+    // 40; Open MPI 5.0.10 reports class 16, `MPI_ERR_OTHER`, not its `MPI_ERR_READ_ONLY`, 45).
+    assert_ne!(rc, ffi::RSMPI_SUCCESS(), "set_size on a read-only file");
+    assert_eq!(file_size(fh), 16, "a failed set_size leaves the size");
+    file_close(&mut fh);
+    assert_eq!(
+        std::fs::metadata(&own).map(|m| m.len()).ok(),
+        Some(16),
+        "the length on disk after the failed set_size"
+    );
+
+    // MODE_DELETE_ON_CLOSE: the file exists while open and is gone after the close.
+    let (rc, mut fh) = file_open(selfc, &doomed, create | rdwr | delete_on_close);
+    check(rc, "MPI_File_open (DELETE_ON_CLOSE)");
+    assert!(doomed.exists(), "the file exists while it is open");
+    file_close(&mut fh);
+    assert!(!doomed.exists(), "MODE_DELETE_ON_CLOSE removed the file");
+
+    // MODE_APPEND: the file pointer starts at the end of the file.
+    let (rc, mut fh) = file_open(selfc, &own, rdwr);
+    check(rc, "MPI_File_open (RDWR)");
+    check(
+        unsafe { ffi::MPI_File_set_size(fh, 24) },
+        "MPI_File_set_size",
+    );
+    file_close(&mut fh);
+    let (rc, mut fh) = file_open(selfc, &own, rdwr | append);
+    check(rc, "MPI_File_open (APPEND)");
+    assert_eq!(file_position(fh), 24, "MODE_APPEND starts at the end");
+    file_close(&mut fh);
+
+    // Non-collective deletes of this rank's files, the last one through the carried call.
+    let name = c_path(&own);
+    check(
+        unsafe { ffi::MPI_File_delete(name.as_ptr(), info_null) },
+        "MPI_File_delete",
+    );
+    assert!(!own.exists(), "MPI_File_delete removed this rank's file");
+
+    // No rank removes a file (the guards) before every rank is done.
+    comm.barrier();
 }
 
 /// `size_of` of C `long double`: 16 bytes on x86-64 and on AArch64 Linux, 8 on Apple silicon

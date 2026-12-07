@@ -98,9 +98,19 @@ loaded family's own value (MPICH reads the contents of its exported `MPI_UNWEIGH
 the neutral null. `RSMPI_BOTTOM`, `RSMPI_STATUSES_IGNORE`, `RSMPI_ERRCODES_IGNORE`,
 `RSMPI_ARGV_NULL`, `RSMPI_ARGVS_NULL` and the `RSMPI_F_*` status sentinels stay stubs until a test
 can reach them (`mpi-native-sys/gen/coverage.md` gives the reason of each).
-MPI-IO (`MPI_File_*`) is not carried: `MPI_File` is a pointer handle in MPICH. Integer constants
-pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_MODE_*`,
-`MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*` other than `MPI_COMBINER_NAMED`, `MPI_ROOT`, ...) are still stubs;
+MPI-IO is carried only where no `MPI_Status` is written: `MPI_File_open`, `_close`, `MPI_File_delete`,
+`_set_size`, `_get_size`, `_preallocate`, `_get_amode`, `_seek`, `_get_position`, `_get_byte_offset`,
+`_set_view`, `_get_view` (predefined types only), `_get_type_extent`, `_set_atomicity`,
+`_get_atomicity`, `_sync`, `_get_group`, `_get_info`, `_set_info`, `_get_errhandler` and
+`_set_errhandler`, with `RSMPI_FILE_NULL`, the file modes `RSMPI_MODE_CREATE`, `_RDONLY`, `_RDWR`,
+`_EXCL`, `_DELETE_ON_CLOSE` and `_APPEND`, and `RSMPI_SEEK_SET`, `_CUR` and `_END`. `MPI_File` is a
+pointer in every family (ROMIO's `ADIOI_FileD *` in MPICH too), so it is never narrowed to a 32-bit
+handle. The reads and writes (they return an `MPI_Status`), the shared file pointer, split
+collectives, nonblocking I/O, `MPI_Register_datarep`, `RSMPI_MODE_WRONLY`, `RSMPI_MODE_UNIQUE_OPEN`,
+`RSMPI_MODE_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs. An MPICH built without ROMIO
+exports no `MPI_File_*` symbol, so a carried name panics there. Integer constants
+pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_LOCK_*`,
+`MPI_COMBINER_*` other than `MPI_COMBINER_NAMED`, `MPI_ROOT`, ...) are still stubs;
 the error classes (`MPI_ERR_*`), the attribute keys and the type classes are carried. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
 increments `mpi_native_sys::stub_hits()`. `ci/run-native-scenarios.sh` runs the scenarios under
 `mpiexec` on whatever MPI library is installed (the lanes and versions CI runs are described in

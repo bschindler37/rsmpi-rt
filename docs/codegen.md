@@ -20,15 +20,23 @@ kinds, but only for the names in the `OUT_HANDLE_KINDS` allowlist of `gen/classi
 which also says for each parameter whether it is `ho` or `hio` (the signature cannot tell). A new
 name is added to the table together with a test. The MPICH arm copies the library's `c_int` slot to
 the caller only when the call returns 0.
+`MPI_File` is a pointer in all three families (ROMIO's `ADIOI_FileD *` in MPICH too), so it has
+its own kinds: `f` (by value) and `fp` (`MPI_File *`, written by `MPI_File_open`, updated by
+`MPI_File_close`). Both pass the value or the caller's pointer through in every family, with no
+`c_int` slot. A name with an `MPI_File` argument is generated only if it is in `FILE_NAMES`
+(`CARRIED_FILE` plus the `MPI_File_*` keys of `OUT_HANDLE_KINDS`) of `gen/classify_stubs.py`, and
+is added there together with a test. Every other MPI-IO name stays a stub with its own reason in
+`coverage.md` (`MPI_Status` out, shared file pointer, split collective, nonblocking, ...).
 Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers,
-single-handle out-pointers that are not in that table, `MPI_Fint` or an `MPI_File` (a pointer handle in MPICH, so MPI-IO is
-deferred to its own change together with `MPI_File_open`), or are `MPIX_*` extensions (a missing
+single-handle out-pointers that are not in that table, `MPI_Fint` or an `MPI_File` that is not in
+`FILE_NAMES`, or are `MPIX_*` extensions (a missing
 symbol must stay a typed stub). Integer constants (`MPI_PROC_NULL`, `MPI_ERR_*`, `MPI_MODE_*`,
 `MPI_COMBINER_*`, ...) pass through untranslated, because the `RSMPI_*` accessors already return
 the identified family's values; callers must take them from those accessors. Several accessors
-the generated thunks need (`MPI_MODE_*`, `MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`,
-`MPI_ROOT`, ...) are still stubs, so those calls panic at the accessor until the constants are
-carried. The sentinel column of `coverage.md` is a name-based heuristic. Pointer sentinels are
+the generated thunks need (`MPI_LOCK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, the file modes
+`MPI_MODE_WRONLY`, `_UNIQUE_OPEN` and `_SEQUENTIAL`, ...) are still stubs, so those calls panic at
+the accessor until the constants are carried (`MPI_FILE_NULL`, the other file modes and
+`MPI_SEEK_*` are carried). The sentinel column of `coverage.md` is a name-based heuristic. Pointer sentinels are
 passed through as they are, because the `RSMPI_*` accessors return the loaded family's own value,
 read once from its table like a handle (maintainer decision on
 [#10](https://github.com/tensor4all/rsmpi-rt/issues/10), option (a)): `MPI_IN_PLACE` is `-1`

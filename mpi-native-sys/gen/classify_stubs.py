@@ -46,7 +46,7 @@ REFUSE = {
 }
 
 # The `handle-out` names the generator opens, name by name, together with the test that
-# exercises each (tests/native_collectives.rs, scenarios `out_handles` and `pointer_sentinels`). The signature cannot say
+# exercises each (tests/native_collectives.rs, scenarios `out_handles` and `dist_graph_weights`). The signature cannot say
 # whether a `*mut MPI_Xxx` is only written (`ho`) or passed in and written back (`hio`), so each
 # out-pointer parameter is listed with its kind. A name is opened only when every `*mut`
 # single-handle parameter is in this table and every other parameter is mechanical. All other
@@ -58,10 +58,70 @@ OUT_HANDLE_KINDS = {
     "MPI_Info_create": {"info": "ho"},
     "MPI_Info_dup": {"newinfo": "ho"},
     "MPI_Info_free": {"info": "hio"},
-    # Scenario `pointer_sentinels`: the graph is freed with the hand-written MPI_Comm_free.
+    # Scenario `dist_graph_weights`: the graph is freed with the hand-written MPI_Comm_free.
     "MPI_Dist_graph_create_adjacent": {"comm_dist_graph": "ho"},
     "MPI_Type_match_size": {"datatype": "ho"},
+    # MPI-IO (scenario `mpi_io`). `MPI_File` is a pointer in all three families, so `fp` passes
+    # the caller's pointer through everywhere. `open` writes it, `close` updates it (to
+    # `MPI_FILE_NULL`).
+    "MPI_File_open": {"fh": "fp"},
+    "MPI_File_close": {"fh": "fp"},
+    "MPI_File_get_group": {"group": "ho"},
+    "MPI_File_get_info": {"info_used": "ho"},
+    "MPI_File_get_view": {"etype": "ho", "filetype": "ho"},
+    "MPI_File_get_errhandler": {"errhandler": "ho"},
 }
+
+# The MPI-IO names whose only file argument is an `MPI_File` by value (kind `f`), or that have no
+# file handle at all (`MPI_File_delete`), and that the generator opens. Together with the
+# `MPI_File_*` keys of `OUT_HANDLE_KINDS` they are `FILE_NAMES`. Every other name with an
+# `MPI_File` argument stays a stub, with its reason from `file_reason`, however mechanical its
+# signature is: a name is added here together with a test (scenario `mpi_io`).
+CARRIED_FILE = {
+    "MPI_File_delete", "MPI_File_set_size", "MPI_File_get_size", "MPI_File_preallocate",
+    "MPI_File_get_amode", "MPI_File_seek", "MPI_File_get_position", "MPI_File_get_byte_offset",
+    "MPI_File_set_view", "MPI_File_get_type_extent", "MPI_File_set_atomicity",
+    "MPI_File_get_atomicity", "MPI_File_sync", "MPI_File_set_info", "MPI_File_set_errhandler",
+}
+FILE_NAMES = CARRIED_FILE | {n for n in OUT_HANDLE_KINDS if n.startswith("MPI_File_")}
+
+# The blocking data-access names; they write an `MPI_Status`, so they wait for the status-out
+# batch (IO-2).
+IO2_NAMES = {
+    "MPI_File_read", "MPI_File_read_all", "MPI_File_read_at", "MPI_File_read_at_all",
+    "MPI_File_write", "MPI_File_write_all", "MPI_File_write_at", "MPI_File_write_at_all",
+}
+SHARED_POINTER_NAMES = {
+    "MPI_File_read_shared", "MPI_File_write_shared", "MPI_File_read_ordered",
+    "MPI_File_write_ordered", "MPI_File_seek_shared", "MPI_File_get_position_shared",
+}
+
+
+# MPI-IO constants that stay stubs, with the reason. The others (FILE_NULL, the six carried
+# modes and SEEK_*) are carried because the scenario `mpi_io` shows an effect of each.
+FILE_CONSTANT_REASONS = {
+    "RSMPI_MODE_WRONLY": "MPI-IO, next batch: only a failing read tells it apart from RDWR",
+    "RSMPI_MODE_UNIQUE_OPEN": "MPI-IO, stays a stub: a hint with no effect observable through MPI",
+    "RSMPI_MODE_SEQUENTIAL": "MPI-IO, later: shared file pointer (acts through it)",
+    "RSMPI_DISPLACEMENT_CURRENT": "MPI-IO, later: shared file pointer (valid only with MODE_SEQUENTIAL)",
+}
+
+
+def file_reason(name):
+    """Why a name with an `MPI_File` argument is not carried."""
+    if name in IO2_NAMES:
+        return "MPI-IO, next batch: writes an MPI_Status (waits for the status-out batch)"
+    if name in SHARED_POINTER_NAMES:
+        return "MPI-IO, later: shared file pointer (hidden pointer file in ROMIO, `sharedfp` component in ompio)"
+    if re.search(r"_(begin|end)$", name):
+        return "MPI-IO, later: split collective (begin/end pairing state, `_end` returns an MPI_Status)"
+    if re.match(r"MPI_File_i(read|write)", name):
+        return "MPI-IO, later: nonblocking (MPI_Request out, completed with a status)"
+    if name == "MPI_File_call_errhandler":
+        return "MPI-IO, later: callbacks (testable only with a user handler)"
+    if re.search(r"_(c2f|f2c)$", name):
+        return "MPI-IO, later: MPI_Fint handle conversion is per-family logic"
+    return "MPI-IO: not carried yet (no test)"
 
 # Sentinel-carrying pointer arguments, by parameter name.
 SENTINEL_NAMES = {
@@ -154,13 +214,15 @@ def analyze(name, kind, argstr, ret):
         base = re.sub(r"_fn$", "", name)
         if base in SENTINEL_STUB_REASONS:
             return "constant", "RSMPI_* accessor, not a libmpi call: " + SENTINEL_STUB_REASONS[base], flags, {}
+        if base in FILE_CONSTANT_REASONS:
+            return "constant", "RSMPI_* accessor, not a libmpi call; " + FILE_CONSTANT_REASONS[base], flags, {}
         return "constant", "RSMPI_* accessor, not a libmpi call", flags, {}
     if name in REFUSE:
         return "refuse-candidate", REFUSE[name], flags, {}
     if name.startswith("MPIX_"):
         return "other", "MPIX extension, not exported by every library (a missing symbol must stay an UnsupportedMpiCall stub)", flags, {}
-    if any(re.search(r"\bMPI_File\b", t) for _, t in args) or name == "MPI_File_delete":
-        return "other", "MPI_File is a pointer handle in MPICH (ROMIO); MPI-IO is deferred to its own PR together with MPI_File_open", flags, {}
+    if (any(re.search(r"\bMPI_File\b", t) for _, t in args) or name == "MPI_File_delete") and name not in FILE_NAMES:
+        return "other", file_reason(name), flags, {}
     reasons = {}
 
     def note(b, r):
@@ -220,6 +282,8 @@ def mechanical_thunk(name, argstr, ret):
     for n, t in split_sig(argstr.rstrip(",")):
         if n in out_kinds and re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES:
             parts.append(f"{out_kinds[n]} {n}")
+        elif t == "MPI_File":
+            parts.append(f"f {n}")
         elif t in HANDLES:
             parts.append(f"h {n}")
         elif t == "*const MPI_Status":
@@ -241,7 +305,10 @@ def is_generated(name, kind, args, ret, flags=None):
         return False
     if bucket == "mechanical":
         return True
-    if name in OUT_HANDLE_KINDS and bucket == "handle-out" and set(reasons) == {"handle-out"}:
+    if name in OUT_HANDLE_KINDS and "handle-out" in reasons and set(reasons) <= {"handle-out", "width"}:
+        # (`width` too: `MPI_File_get_view` also has an `MPI_Offset *`; never `MPI_Fint`.)
+        if any("MPI_Fint" in r for r in reasons.get("width", [])):
+            return False
         # Every single-handle pointer must have an explicit kind, or the table is incomplete.
         n_out = sum(1 for n, t in split_sig(args.rstrip(","))
                     if re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES)
@@ -262,11 +329,10 @@ def render_coverage(surface):
         if re.search(r"_(c2f|f2c)$", name) and b != "constant":
             b, r = "width", "MPI_Fint conversion: MPICH Fint==handle int, Open MPI/ABI use a table index; per-family logic"
         gen = "generated" if is_generated(name, kind, args, ret) else "stub"
-        if b == "handle-out":
-            if gen == "generated":
-                r += "; allowlisted: " + ", ".join(f"`{n}` is `{k}`" for n, k in OUT_HANDLE_KINDS[name].items())
-            else:
-                r += "; not in the out-handle allowlist (opens with an entry in `OUT_HANDLE_KINDS` and a test)"
+        if gen == "generated" and name in OUT_HANDLE_KINDS:
+            r += "; allowlisted: " + ", ".join(f"`{n}` is `{k}`" for n, k in OUT_HANDLE_KINDS[name].items())
+        elif b == "handle-out":
+            r += "; not in the out-handle allowlist (opens with an entry in `OUT_HANDLE_KINDS` and a test)"
         rows.append((name, b, r, "; ".join(f), gen))
 
     counts = {}
