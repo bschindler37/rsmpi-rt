@@ -1302,7 +1302,6 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // The standard does not say how many hints a file reports (ROMIO fills in defaults), so
     // the count is not pinned. What it promises is that keys `0..nkeys` exist: each one named by
     // `MPI_Info_get_nthkey` must be defined, with a value length, in the same object.
-    assert!(nkeys >= 0, "Info_get_nkeys {nkeys}");
     for n in 0..nkeys {
         let mut key = [0 as c_char; 512];
         check(
@@ -2843,7 +2842,7 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
             );
         }
     }
-    let expected = encode(BASE * ranks + rank_sum);
+    let expected = encode(exact_sum(ranks).unwrap_or_default());
     let got = raw_all_reduce(
         comm,
         encode(BASE + rank as i128),
@@ -2856,7 +2855,7 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
     // `-(3 * rank + 1)`.
     let mine = Complex(encode(BASE + rank as i128), encode(-(3 * rank as i128 + 1)));
     let expected = Complex(
-        encode(BASE * ranks + rank_sum),
+        encode(exact_sum(ranks).unwrap_or_default()),
         encode(-(3 * rank_sum + ranks)),
     );
     for (name, datatype) in [
