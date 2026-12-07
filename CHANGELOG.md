@@ -165,11 +165,11 @@ before `TYPECLASS_INTEGER`, and `MPI_ERR_LASTCODE` is 92 in Open MPI, 16383 in t
 accessor reads the identified family's table. Five new scenarios in `tests/native_collectives.rs`
 exercise them under `mpiexec`. The other `RSMPI_COMBINER_*` stay stubs.
 
-
 `ci/run-native-scenarios.sh` now fails a main run (2 and 4 ranks) whose log has any line containing
 `: NOT EXERCISED:`. A scenario that cannot run its check prints that line and still passes, so a leg could
 silently stop exercising a check; no leg prints one today. A library that legitimately lacks a check must add
 an explicit allowance to the script in the same change.
+
 ## 0.9.0
 
 **Breaking.** The MPItrampoline/MPIwrapper backend is removed: the `mpi-rt-sys-backend` feature
