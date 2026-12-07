@@ -31,11 +31,13 @@
 //!
 //! # Lanes that do not exercise these constants
 //!
-//! CI runs the constants on MPICH and Open MPI only. The standard-ABI values are checked against
-//! the `mpi-abi-stubs` header and no lane executes them; the Open MPI 4.x symbols are checked
-//! against source only; Intel MPI (same family as MPICH, same exposure) has no lane. For
-//! `MPI_LONG_DOUBLE_INT` and the long-double and complex-long-double types only the name and
-//! size are checked: no reduction runs with them.
+//! CI runs the constants on MPICH and Open MPI only, on the images and versions that the
+//! `Native backend` workflow (`.github/workflows/native.yml`) describes, which is the one place
+//! that does. The standard-ABI values are checked against the `mpi-abi-stubs` header and no lane
+//! executes them; Intel MPI (same family as MPICH, same exposure) has no lane. The long-double
+//! and complex-long-double types and `MPI_LONG_DOUBLE_INT` are checked for name and size
+//! everywhere, and by reductions on Linux/x86-64 only (the `all_reduce_long_double` scenario
+//! encodes the x87 layout of that target).
 
 use std::os::raw::c_int;
 
