@@ -33,11 +33,18 @@ pub struct Loaded {
     pub consts: Consts,
     /// The library was already in the process when it was first looked up, so a host owns
     /// MPI. `false` only when [`standalone`] loaded it itself. Crate-internal: see
-    /// [`host_owned`].
+    /// [`Loaded::host_owned`].
     host_owned: bool,
 }
 
 impl Loaded {
+    /// Whether a host owns MPI: the library was already in the process at the first lookup, so
+    /// [`standalone`] did not load it. Crate-internal on purpose; it decides which calls
+    /// refuse (`MPI_Abort`). It says nothing about who called `MPI_Init`.
+    pub(crate) fn host_owned(&self) -> bool {
+        self.host_owned
+    }
+
     /// Resolve `name` in the identified object (and its dependencies, as `dlsym` does).
     pub fn sym(&self, name: &CStr) -> Option<*mut c_void> {
         #[cfg(target_os = "linux")]
@@ -289,7 +296,7 @@ pub fn default_sonames() -> &'static [&'static str] {
 ///
 /// Whether the library was found or loaded here is recorded in the cached [`Loaded`], decided
 /// under the detection lock together with the `dlopen`, so no thread can see a library this
-/// function loaded as host-owned (see [`host_owned`]).
+/// function loaded as host-owned (see [`Loaded::host_owned`]).
 pub fn standalone() -> Result<&'static Loaded, LoadError> {
     if let Some(l) = LIBRARY.get() {
         return Ok(l);
@@ -331,13 +338,6 @@ pub fn standalone() -> Result<&'static Loaded, LoadError> {
     let mut loaded = detect_in_process()?;
     loaded.host_owned = false;
     Ok(LIBRARY.get_or_init(|| loaded))
-}
-
-/// Whether a host owns MPI: the library was already in the process at the first lookup, so
-/// [`standalone`] did not load it. Crate-internal on purpose; it decides which calls refuse
-/// (`MPI_Abort`). It says nothing about who called `MPI_Init`.
-pub(crate) fn host_owned() -> bool {
-    loaded().host_owned
 }
 
 /// The library for the thunks: standalone detection, panicking with the error text if it

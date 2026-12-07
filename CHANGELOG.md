@@ -17,6 +17,19 @@ all three families, MPICH's ROMIO included, so it is passed through and never na
 Reads and writes, the shared file pointer, split collectives, nonblocking I/O, `RSMPI_MODE_WRONLY`,
 `_UNIQUE_OPEN` and `_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs.
 
+**Breaking.** `mpi-native-sys` 0.2.0 (part of #10, the maintainer's decision on question 2):
+`UnsupportedMpiCall` has a new field `reason: UnsupportedReason`, and both types are
+`#[non_exhaustive]`, so other crates build a payload with the new `UnsupportedMpiCall::new(name,
+reason)` and cannot match the enum exhaustively. `UnsupportedReason` is `Stub` (a generated stub, as
+before), `Refused` or `NotExported`. `MPI_Abort` under a host-owned MPI now raises `Refused` instead
+of `Stub`; `tests/native_abort.rs` checks that under `mpiexec` on every `native.yml` leg.
+`NotExported` is defined but nothing raises it yet: a carried symbol that the loaded library lacks
+still panics with a plain message. `stub_hits()` keeps its name and counts every reason. `Display`
+says which reason applies. The generated `stubs.rs` changes only in its header comment. The
+crate-private `loader::host_owned()` is now `Loaded::host_owned()`. rsmpi-rt re-exports the payload
+as `mpi::ffi::UnsupportedMpiCall`, so its next release is breaking as well; its own version number
+is left to the release, and the `mpi-native-sys` requirement is now `0.2.0`.
+
 `mpi-native-sys` carries the pointer sentinels `RSMPI_IN_PLACE`, `RSMPI_UNWEIGHTED` and
 `RSMPI_WEIGHTS_EMPTY` (part of #10, option (a) of the maintainer's decision): each returns the
 loaded family's own value, read once from its table, and the thunks pass it through. MPICH's

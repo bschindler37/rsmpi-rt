@@ -6,9 +6,9 @@
 //!
 //! * `host`: this binary loads the MPI library itself (`MPI_NATIVE_LIB`, else the default
 //!   sonames) **before** the first `ffi` call, as MPI.jl or mpi4py would, so the backend finds
-//!   it already in the process. `MPI_Abort` must panic with `UnsupportedMpiCall` and be
-//!   counted by `stub_hits()`, and the job must go on: a collective after the refusal still
-//!   works. Exits 0.
+//!   it already in the process. `MPI_Abort` must panic with `UnsupportedMpiCall` whose reason is
+//!   `Refused` and be counted by `stub_hits()`, and the job must go on: a collective after the
+//!   refusal still works. Exits 0.
 //! * `standalone`: the backend loads the library (`ffi::loader::standalone()`), MPI is
 //!   initialized, and rank 0 calls `MPI_Abort(MPI_COMM_WORLD, 7)` while the other ranks wait in
 //!   a barrier. The launcher must tear the job down with its own abort report; a `survived`
@@ -173,6 +173,11 @@ fn host(comm: &SimpleCommunicator, rank: i32) {
         .downcast_ref::<ffi::UnsupportedMpiCall>()
         .expect("the refusal carries an UnsupportedMpiCall payload");
     assert_eq!(refusal.name, "Abort");
+    assert_eq!(
+        refusal.reason,
+        ffi::UnsupportedReason::Refused,
+        "MPI_Abort under a host is a refusal, not a stub"
+    );
     assert_eq!(ffi::stub_hits(), before + 1, "the refusal is counted");
 
     // The job goes on: every rank refused, and collectives after it still work.
