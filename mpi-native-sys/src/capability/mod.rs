@@ -229,6 +229,11 @@ mod tests {
             for rest in rests(&flat, "constant!(") {
                 let first = ident(rest);
                 let second = ident(rest[first.len()..].strip_prefix(", ").unwrap_or(""));
+                assert!(
+                    !first.is_empty() && !second.is_empty(),
+                    "cannot read the names of a `constant!(` call: {}",
+                    &rest[..rest.len().min(60)]
+                );
                 put(&mut expected, first, Backing::Constant);
                 put(&mut expected, second, Backing::Constant);
             }

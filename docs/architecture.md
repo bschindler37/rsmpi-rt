@@ -45,7 +45,7 @@ compile_error!("...");
 
 ## The `ffi` Module Abstraction
 
-Both backends export the same public API surface. The `mpi` crate's `ffi` module re-exports from whichever backend is active:
+Both backends export the same MPI C API surface; the native backend's glob also exposes the public modules of `mpi_native_sys` (`capability`, `loader`, `consts`, `detect`), which exist on that backend only. The `mpi` crate's `ffi` module re-exports from whichever backend is active:
 
 ```rust
 pub mod ffi {
