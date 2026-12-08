@@ -20,8 +20,12 @@ pub use carried::{CARRIED, STUBS};
 #[cfg(test)]
 mod tests {
     //! Drift test: `CARRIED` and `STUBS` match the sources they are generated from. It reads
-    //! the sources and builds its expectation here, independently of `carried.rs` and of
-    //! `gen/gen_carried.py`; it says nothing about any MPI library. It does not assert the
+    //! the sources and builds its expectation here, from the sources and not from `carried.rs`,
+    //! and it says nothing about any MPI library. It is not independent of the generator in its
+    //! parsing: it implements the same rules a second time (line-based stripping of
+    //! `macro_rules!` and `#[cfg(test)]` blocks, `thunk!(`, literal `resolve(`, `pub fn`,
+    //! `constant!(`), so a rule both get wrong (a `pub fn` inside a `macro_rules!` body, a
+    //! `resolve` with a non-literal name) is not caught. It does not assert the
     //! `Rust`/`Constant` classification beyond membership: that is the generator's table
     //! (`RUST_ONLY`, `CONSTANT_FNS` in `gen/classify_stubs.py`), and repeating it here would
     //! only echo the literal.
