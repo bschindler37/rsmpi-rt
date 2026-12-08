@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+`mpi_native_sys::capability::{CARRIED, STUBS, Backing}` is the generated list of carried and
+stubbed names and what each carried name needs at run time (B of
+[#10](https://github.com/tensor4all/rsmpi-rt/issues/10) question 2). It is written by
+`gen/gen_carried.py` (also run by `gen_stubs.py`), and a unit test fails when the sources and the
+list disagree. It says nothing about the loaded library; the run-time query comes later. It is not
+re-exported through `mpi::ffi`.
+
 `mpi-native-sys` carries the MPI-IO calls that write no `MPI_Status`: `MPI_File_open`,
 `MPI_File_close`, `MPI_File_delete`, `MPI_File_set_size`, `MPI_File_get_size`,
 `MPI_File_preallocate`, `MPI_File_get_amode`, `MPI_File_seek`, `MPI_File_get_position`,

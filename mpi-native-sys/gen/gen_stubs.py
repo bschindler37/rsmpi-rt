@@ -8,9 +8,10 @@ src/stubs.rs.
 
 Usage: python3 gen/gen_stubs.py <path-to-mpi-rt-sys/src> <out-dir>
 
-Writes `stubs.rs` and `generated_thunks.rs` into <out-dir> (the checked-in copies live in
-`src/`) and `coverage.md` next to this script (`gen/coverage.md`), so the three files are
-always regenerated together. See docs/codegen.md for the exact command. Idempotent; the
+Writes `stubs.rs`, `generated_thunks.rs` and `capability/carried.rs` (through
+`gen/gen_carried.py`, which reads the files just written) into <out-dir> (the checked-in
+copies live in `src/`) and `coverage.md` next to this script (`gen/coverage.md`), so the four
+files are always regenerated together. See docs/codegen.md for the exact command. Idempotent; the
 output is rustfmt-clean.
 
 The signature list comes from the retired `mpi-rt-sys` crate, which carried rsmpi-rt's
@@ -18,7 +19,7 @@ complete `ffi` surface. Fetch it with `cargo download mpi-rt-sys@0.1.0` (or read
 `~/.cargo/registry/src/*/mpi-rt-sys-0.1.0/src` after any build that used it) and pass its
 `src` directory. Run once when that surface changes; the output is checked in.
 """
-import io, re, subprocess, sys, pathlib
+import io, re, sys, pathlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import classify_stubs
@@ -67,18 +68,7 @@ for name in sorted(surface):
     count += 1
 _print(f"{count} stubs, {len(thunks)} generated thunks", file=sys.stderr)
 
-# A generated file that `cargo fmt --check` disagrees with fails CI on the next regeneration,
-# so the generator emits exactly what rustfmt would produce: nightly rustfmt, the workspace
-# config and the doc-comment flag that .github/workflows/lint.yaml passes.
-root = here.parent.parent
-
-
-def rustfmt(src):
-    return subprocess.run(
-        ["rustup", "run", "nightly", "rustfmt", "--edition", "2021", "--config-path", str(root),
-         "--config", "format_code_in_doc_comments=true", "--emit", "stdout"],
-        input=src, capture_output=True, text=True, check=True,
-    ).stdout
+rustfmt = classify_stubs.rustfmt
 
 
 header = (
@@ -108,3 +98,9 @@ header = (
 (out_dir / "generated_thunks.rs").write_text(rustfmt(header + "\n".join(thunks) + "\n"))
 (out_dir / "stubs.rs").write_text(rustfmt(out.getvalue()))
 (pathlib.Path(__file__).resolve().parent / "coverage.md").write_text(classify_stubs.render_coverage(surface))
+
+# Last: the carried list reads `functions.rs`, `generated_thunks.rs`, `constants.rs` and
+# `stubs.rs` from <out-dir>, so it must see the files written above.
+import gen_carried
+
+gen_carried.generate(out_dir)
