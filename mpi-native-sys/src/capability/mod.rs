@@ -119,14 +119,23 @@ mod tests {
             set(STUBS.to_vec()).len(),
             "STUBS has a duplicate"
         );
-        assert_eq!(
-            expected, carried_set,
-            "the sources and CARRIED disagree; rerun gen/gen_stubs.py (see docs/codegen.md)"
+        let diff = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
+            a.difference(b).cloned().collect::<Vec<_>>()
+        };
+        let stubs_set = set(STUBS.to_vec());
+        assert!(
+            expected == carried_set,
+            "the sources and CARRIED disagree (rerun gen/gen_stubs.py, see docs/codegen.md): \
+             in the sources only: {:?}; in CARRIED only: {:?}",
+            diff(&expected, &carried_set),
+            diff(&carried_set, &expected)
         );
-        assert_eq!(
-            expected_stubs,
-            set(STUBS.to_vec()),
-            "the sources and STUBS disagree; rerun gen/gen_stubs.py (see docs/codegen.md)"
+        assert!(
+            expected_stubs == stubs_set,
+            "the sources and STUBS disagree (rerun gen/gen_stubs.py, see docs/codegen.md): \
+             in the sources only: {:?}; in STUBS only: {:?}",
+            diff(&expected_stubs, &stubs_set),
+            diff(&stubs_set, &expected_stubs)
         );
         assert!(
             carried_set.is_disjoint(&expected_stubs),
