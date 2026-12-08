@@ -65,6 +65,7 @@ use mpi::{
     collective::SystemOperation,
     datatype::{Partition, PartitionMut},
     ffi,
+    point_to_point::Status,
     raw::AsRaw,
     topology::SimpleCommunicator,
     traits::*,
@@ -96,6 +97,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("broadcast", broadcast),
     ("all_gather", all_gather),
     ("immediate_probe", immediate_probe),
+    ("status_out", status_out),
     ("all_to_all_varcount", all_to_all_varcount),
     ("generated_thunks", generated_thunks),
     ("errors_return", errors_return),
@@ -658,6 +660,292 @@ fn immediate_probe(comm: &SimpleCommunicator) {
     assert_eq!(probed.source_rank(), previous, "probe source");
     assert_eq!(probed.tag(), TAG, "probe tag");
     assert_eq!(probed.count(u8::equivalent_datatype()), 2, "probe count");
+}
+
+/// A status whose three public fields are all `-12345`, built through raw `ffi`: the safe API
+/// builds statuses with `with_uninitialized` and cannot pre-set them.
+fn preset_status() -> ffi::MPI_Status {
+    const UNSET: i32 = -12345;
+    let mut status: ffi::MPI_Status = unsafe { std::mem::zeroed() };
+    status.MPI_SOURCE = UNSET;
+    status.MPI_TAG = UNSET;
+    status.MPI_ERROR = UNSET;
+    status
+}
+
+/// The status-out calls without a request: `MPI_Sendrecv`, `MPI_Sendrecv_replace`, `MPI_Probe`
+/// (the generated `s` kind) and `MPI_Improbe` (hand-written). Rank `r` sends step `k` to
+/// `next` with the tag `1000 + 10 * r + k` and `k + 1` values, so the source, the tag and the
+/// count of every message differ, and a swapped offset or a wrong field changes the result.
+/// The ring is the only traffic, so non-overtaking keeps the steps in order at every rank.
+///
+/// `MPI_ERROR` is never asserted: after a call with a single status it is undefined (MPI-4.1
+/// section 3.7.3).
+fn status_out(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    let rank = comm.rank();
+    if size < 2 {
+        // The ring needs a second rank; a send to oneself is not guaranteed to complete.
+        if rank == 0 {
+            println!("rank 0: status_out: NOT EXERCISED: needs at least 2 ranks");
+        }
+        return;
+    }
+    // The tag must stay far below the tag upper bound (at least 32767).
+    assert!(size <= 100, "status_out: at most 100 ranks");
+    let next = (rank + 1) % size;
+    let prev = (rank + size - 1) % size;
+    let tag = |src: i32, k: i32| 1000 + 10 * src + k;
+    // `k + 1` values, different for every rank and step.
+    let payload = |src: i32, k: i32| -> Vec<i32> {
+        (0..=k).map(|j| (k + 1) * 100_000 + src * 100 + j).collect()
+    };
+    let int = i32::equivalent_datatype();
+    let any_tag = ffi::RSMPI_ANY_TAG();
+    let any_source = ffi::RSMPI_ANY_SOURCE();
+    let count_of = |status: &ffi::MPI_Status| Status::from_raw(*status).count(int);
+    // One ring step in which every rank first waits for its predecessor, except rank 0, which
+    // sends first and receives last. Every blocking send then has a receiver that is already
+    // on its way to receive, as the standard needs.
+    let chain = |k: i32, receive: &mut dyn FnMut()| {
+        let send = || {
+            comm.process_at_rank(next)
+                .send_with_tag(&payload(rank, k)[..], tag(rank, k))
+        };
+        if rank == 0 {
+            send();
+        }
+        receive();
+        if rank != 0 {
+            send();
+        }
+    };
+
+    // MPI_Sendrecv, ANY_SOURCE and ANY_TAG: the status says who sent what.
+    let (got, status): (i32, Status) = mpi::point_to_point::send_receive_with_tags(
+        &payload(rank, 0)[0],
+        &comm.process_at_rank(next),
+        tag(rank, 0),
+        &comm.any_process(),
+        any_tag,
+    );
+    assert_eq!(status.source_rank(), prev, "Sendrecv source");
+    assert_eq!(status.tag(), tag(prev, 0), "Sendrecv tag");
+    assert_eq!(status.count(int), 1, "Sendrecv count");
+    assert_eq!(got, payload(prev, 0)[0], "Sendrecv payload");
+    comm.barrier();
+
+    // MPI_Sendrecv_replace, step 1: two values, replaced in place.
+    let mut buf = payload(rank, 1);
+    let status = mpi::point_to_point::send_receive_replace_into_with_tags(
+        &mut buf[..],
+        &comm.process_at_rank(next),
+        tag(rank, 1),
+        &comm.any_process(),
+        any_tag,
+    );
+    assert_eq!(status.source_rank(), prev, "Sendrecv_replace source");
+    assert_eq!(status.tag(), tag(prev, 1), "Sendrecv_replace tag");
+    assert_eq!(status.count(int), 2, "Sendrecv_replace count");
+    assert_eq!(buf, payload(prev, 1), "Sendrecv_replace buffer");
+    comm.barrier();
+
+    // MPI_Probe(ANY_SOURCE, tag), step 2, then the receive: the same fields and count on both.
+    chain(2, &mut || {
+        let probed = comm.any_process().probe_with_tag(tag(prev, 2));
+        assert_eq!(probed.source_rank(), prev, "Probe source");
+        assert_eq!(probed.tag(), tag(prev, 2), "Probe tag");
+        assert_eq!(probed.count(int), 3, "Probe count");
+        let (msg, status) = comm
+            .process_at_rank(probed.source_rank())
+            .receive_vec_with_tag::<i32>(probed.tag());
+        assert_eq!(status.source_rank(), prev, "Probe+Recv source");
+        assert_eq!(status.tag(), tag(prev, 2), "Probe+Recv tag");
+        assert_eq!(status.count(int), 3, "Probe+Recv count");
+        assert_eq!(msg, payload(prev, 2), "Probe+Recv payload");
+    });
+    comm.barrier();
+
+    // MPI_Probe(ANY_SOURCE, ANY_TAG) with a pre-set status, step 3: the library fills it.
+    chain(3, &mut || {
+        let mut status = preset_status();
+        let rc = unsafe { ffi::MPI_Probe(any_source, any_tag, comm.as_raw(), &mut status) };
+        check(rc, "MPI_Probe");
+        assert_eq!(status.MPI_SOURCE, prev, "raw Probe source");
+        assert_eq!(status.MPI_TAG, tag(prev, 3), "raw Probe tag");
+        assert_eq!(count_of(&status), 4, "raw Probe count");
+        let (msg, _) = comm
+            .process_at_rank(prev)
+            .receive_vec_with_tag::<i32>(tag(prev, 3));
+        assert_eq!(msg, payload(prev, 3), "raw Probe payload");
+    });
+    comm.barrier();
+
+    // MPI_Improbe, step 4. The caller's status and message are pre-set. Nobody sends the unused
+    // tag, so the call reports no message and writes neither the fields nor the message.
+    const UNUSED_TAG: i32 = 79;
+    const MARKER: ffi::MPI_Message = 0x5a5a_5a5a;
+    let unchanged = |status: &ffi::MPI_Status, message: ffi::MPI_Message, what: &str| {
+        assert_eq!(status.MPI_SOURCE, -12345, "{what}: source untouched");
+        assert_eq!(status.MPI_TAG, -12345, "{what}: tag untouched");
+        assert_eq!(message, MARKER, "{what}: message untouched");
+    };
+    let mut flag: Count = -1;
+    let mut message: ffi::MPI_Message = MARKER;
+    let mut status = preset_status();
+    let rc = unsafe {
+        ffi::MPI_Improbe(
+            any_source,
+            UNUSED_TAG,
+            comm.as_raw(),
+            &mut flag,
+            &mut message,
+            &mut status,
+        )
+    };
+    check(rc, "MPI_Improbe (unused tag)");
+    assert_eq!(flag, 0, "Improbe of a tag no one sends");
+    unchanged(&status, message, "Improbe without a message");
+    // Then a tag that is sent: poll until the message is there.
+    chain(4, &mut || {
+        let mut message: ffi::MPI_Message = MARKER;
+        let mut status = preset_status();
+        let mut flag: Count = -1;
+        while flag != 1 {
+            let rc = unsafe {
+                ffi::MPI_Improbe(
+                    any_source,
+                    tag(prev, 4),
+                    comm.as_raw(),
+                    &mut flag,
+                    &mut message,
+                    &mut status,
+                )
+            };
+            check(rc, "MPI_Improbe");
+            if flag == 0 {
+                unchanged(&status, message, "Improbe polling");
+            }
+        }
+        assert_eq!(status.MPI_SOURCE, prev, "Improbe source");
+        assert_eq!(status.MPI_TAG, tag(prev, 4), "Improbe tag");
+        assert_eq!(count_of(&status), 5, "Improbe count");
+        assert_ne!(message, MARKER, "Improbe wrote the message");
+        assert_ne!(
+            message,
+            ffi::RSMPI_MESSAGE_NULL(),
+            "Improbe matched a message"
+        );
+        let mut got = [0i32; 5];
+        let mut recv_status = preset_status();
+        let rc = unsafe {
+            ffi::MPI_Mrecv(
+                got.as_mut_ptr() as *mut c_void,
+                5,
+                int.as_raw(),
+                &mut message,
+                &mut recv_status,
+            )
+        };
+        check(rc, "MPI_Mrecv");
+        assert_eq!(got.to_vec(), payload(prev, 4), "Improbe+Mrecv payload");
+        assert_eq!(recv_status.MPI_SOURCE, prev, "Mrecv source");
+        assert_eq!(recv_status.MPI_TAG, tag(prev, 4), "Mrecv tag");
+        assert_eq!(
+            message,
+            ffi::RSMPI_MESSAGE_NULL(),
+            "Mrecv frees the message"
+        );
+    });
+    comm.barrier();
+
+    // The safe immediate_matched_probe_with_tag, step 5.
+    chain(5, &mut || {
+        let (message, status) = loop {
+            if let Some(found) = comm
+                .any_process()
+                .immediate_matched_probe_with_tag(tag(prev, 5))
+            {
+                break found;
+            }
+        };
+        assert_eq!(status.source_rank(), prev, "matched probe source");
+        assert_eq!(status.tag(), tag(prev, 5), "matched probe tag");
+        assert_eq!(status.count(int), 6, "matched probe count");
+        let (msg, _) = (message, status).matched_receive_vec::<i32>();
+        assert_eq!(msg, payload(prev, 5), "matched probe payload");
+    });
+    comm.barrier();
+
+    // RSMPI_STATUS_IGNORE: MPI_Probe and MPI_Sendrecv succeed and the data arrives.
+    chain(6, &mut || {
+        let rc = unsafe {
+            ffi::MPI_Probe(
+                any_source,
+                tag(prev, 6),
+                comm.as_raw(),
+                ffi::RSMPI_STATUS_IGNORE(),
+            )
+        };
+        check(rc, "MPI_Probe with STATUS_IGNORE");
+        let (msg, _) = comm
+            .process_at_rank(prev)
+            .receive_vec_with_tag::<i32>(tag(prev, 6));
+        assert_eq!(msg, payload(prev, 6), "Probe with STATUS_IGNORE payload");
+    });
+    comm.barrier();
+    let (send, mut recv) = (payload(rank, 7)[0], -1i32);
+    let rc = unsafe {
+        ffi::MPI_Sendrecv(
+            &send as *const i32 as *const c_void,
+            1,
+            int.as_raw(),
+            next,
+            tag(rank, 7),
+            &mut recv as *mut i32 as *mut c_void,
+            1,
+            int.as_raw(),
+            prev,
+            tag(prev, 7),
+            comm.as_raw(),
+            ffi::RSMPI_STATUS_IGNORE(),
+        )
+    };
+    check(rc, "MPI_Sendrecv with STATUS_IGNORE");
+    assert_eq!(
+        recv,
+        payload(prev, 7)[0],
+        "Sendrecv with STATUS_IGNORE payload"
+    );
+    comm.barrier();
+
+    // The null process on both sides: nothing moves, and the status says so (MPI-4.1 section
+    // 3.10, Null MPI Processes: "the status object returns source = MPI_PROC_NULL, tag =
+    // MPI_ANY_TAG and count = 0"). The values differ per family.
+    let proc_null = ffi::RSMPI_PROC_NULL();
+    let (send, mut recv) = (payload(rank, 8)[0], -1i32);
+    let mut status = preset_status();
+    let rc = unsafe {
+        ffi::MPI_Sendrecv(
+            &send as *const i32 as *const c_void,
+            1,
+            int.as_raw(),
+            proc_null,
+            tag(rank, 8),
+            &mut recv as *mut i32 as *mut c_void,
+            1,
+            int.as_raw(),
+            proc_null,
+            tag(prev, 8),
+            comm.as_raw(),
+            &mut status,
+        )
+    };
+    check(rc, "MPI_Sendrecv with the null process");
+    assert_eq!(status.MPI_SOURCE, proc_null, "null process source");
+    assert_eq!(status.MPI_TAG, any_tag, "null process tag");
+    assert_eq!(count_of(&status), 0, "null process count");
+    assert_eq!(recv, -1, "null process receives nothing");
 }
 
 /// Rank `r` sends `(r + d) % 3 + 1` values to rank `d`; value `k` is `r * 1000 + d * 10 + k`

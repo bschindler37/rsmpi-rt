@@ -72,6 +72,11 @@ fn status_arg(lib: &Loaded, status: *mut MPI_Status) -> *mut c_void {
 }
 
 /// After a call that wrote `raw`, copy source/tag/error out at the family's offsets.
+///
+/// The fields are copied only when `rc == 0`: a failed call may not have written the status.
+/// After a single-completion call the `MPI_ERROR` field is undefined (MPI-4.1 section 3.7.3:
+/// "the value of the MPI_ERROR field in the MPI_Status argument is undefined (see 3.2.5)"), so
+/// the value copied into it means nothing there and nothing may rely on it.
 #[inline]
 unsafe fn read_status(lib: &Loaded, status: *mut MPI_Status, rc: c_int) {
     // A failed call may not have written the status: never read it then.
@@ -135,19 +140,31 @@ macro_rules! int_pre {
     };
 }
 /// The MPICH-ABI epilogue of one argument: the slot is copied to the caller only when the
-/// call succeeded (`rc == 0`), because a failed call may not have written it (#14).
+/// call succeeded (`rc == 0`), because a failed call may not have written it (#14). A status
+/// (`s`) is read back out of `raw` by [`read_status`], which needs the loaded library.
 macro_rules! int_post {
-    ($a:ident, ho, $rc:ident) => {
+    ($lib:ident, $a:ident, s, $rc:ident) => {
+        read_status($lib, $a, $rc)
+    };
+    ($lib:ident, $a:ident, ho, $rc:ident) => {
         if $rc == 0 {
             *$a.0 = from_int($a.1);
         }
     };
-    ($a:ident, hio, $rc:ident) => {
+    ($lib:ident, $a:ident, hio, $rc:ident) => {
         if $rc == 0 {
             *$a.0 = from_int($a.1);
         }
     };
-    ($a:ident, $k:ident, $rc:ident) => {};
+    ($lib:ident, $a:ident, $k:ident, $rc:ident) => {};
+}
+/// The epilogue of one argument in the pointer families, which pass every argument through:
+/// only a status (`s`) is read back, every other kind needs nothing.
+macro_rules! ptr_post {
+    ($lib:ident, $a:ident, s, $rc:ident) => {
+        read_status($lib, $a, $rc)
+    };
+    ($lib:ident, $a:ident, $k:ident, $rc:ident) => {};
 }
 macro_rules! int_conv {
     ($lib:ident, $a:ident, h) => {
@@ -229,7 +246,7 @@ macro_rules! thunk {
                     let f: F = std::mem::transmute::<usize, F>(p);
                     $( #[allow(unused_mut)] let mut $arg = int_pre!($arg, $k); )*
                     let rc = f($( int_conv!(lib, $arg, $k) ),*);
-                    $( int_post!($arg, $k, rc); )*
+                    $( int_post!(lib, $arg, $k, rc); )*
                     rc
                 }
                 Family::OpenMpi | Family::StandardAbi => {
@@ -237,7 +254,9 @@ macro_rules! thunk {
                     static FN: OnceLock<usize> = OnceLock::new();
                     let p = *FN.get_or_init(|| resolve(lib, csym));
                     let f: F = std::mem::transmute::<usize, F>(p);
-                    f($( ptr_conv!(lib, $arg, $k) ),*)
+                    let rc = f($( ptr_conv!(lib, $arg, $k) ),*);
+                    $( ptr_post!(lib, $arg, $k, rc); )*
+                    rc
                 }
             }
         }
@@ -447,6 +466,80 @@ pub unsafe fn MPI_Iprobe(
     rc
 }
 
+/// `MPI_Improbe(source, tag, comm, int *flag, MPI_Message *message, MPI_Status *status)`.
+///
+/// Like [`MPI_Iprobe`], the status is copied out only when the call succeeded and matched a
+/// message (`rc == 0 && *flag != 0`). The message handle is written to the caller under the same
+/// condition: MPI sets `message` only when a message was matched, so with `*flag == 0` the
+/// caller's `MPI_Message` stays as it was. The MPICH arm hands the library a `c_int` slot that
+/// starts at 0 and is never read.
+pub unsafe fn MPI_Improbe(
+    source: c_int,
+    tag: c_int,
+    comm: MPI_Comm,
+    flag: *mut c_int,
+    message: *mut MPI_Message,
+    status: *mut MPI_Status,
+) -> c_int {
+    let lib = loaded();
+    let rc = match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                c_int,
+                c_int,
+                *mut c_int,
+                *mut c_int,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Improbe")));
+            let mut slot: c_int = 0;
+            let rc = f(
+                source,
+                tag,
+                to_int(comm),
+                flag,
+                &mut slot,
+                status_arg(lib, status),
+            );
+            if rc == 0 && *flag != 0 {
+                *message = from_int(slot);
+            }
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                c_int,
+                *mut c_void,
+                *mut c_int,
+                *mut *mut c_void,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Improbe")));
+            let mut slot: *mut c_void = std::ptr::null_mut();
+            let rc = f(
+                source,
+                tag,
+                to_ptr(comm),
+                flag,
+                &mut slot,
+                status_arg(lib, status),
+            );
+            if rc == 0 && *flag != 0 {
+                *message = from_ptr(slot);
+            }
+            rc
+        }
+    };
+    if rc == 0 && *flag != 0 {
+        read_status(lib, status, rc);
+    }
+    rc
+}
+
 /// `MPI_Mrecv(buf, count, datatype, MPI_Message *message, MPI_Status *status)`: the message
 /// handle is in/out (the library sets it to `MPI_MESSAGE_NULL`).
 pub unsafe fn MPI_Mrecv(
@@ -561,6 +654,14 @@ mod tests {
         ) -> c_int = MPI_Allgather;
         let _: unsafe fn(c_int, c_int, MPI_Comm, *mut c_int, *mut MPI_Status) -> c_int = MPI_Iprobe;
         let _: unsafe fn(
+            c_int,
+            c_int,
+            MPI_Comm,
+            *mut c_int,
+            *mut MPI_Message,
+            *mut MPI_Status,
+        ) -> c_int = MPI_Improbe;
+        let _: unsafe fn(
             *const c_void,
             *const c_int,
             *const c_int,
@@ -670,7 +771,7 @@ mod tests {
         hio.1 = 7; // the library "wrote" a new handle
         let failed: c_int = 5;
         unsafe {
-            int_post!(hio, hio, failed);
+            int_post!(lib, hio, hio, failed);
         };
         assert_eq!(
             caller, 0x1234,
@@ -678,7 +779,7 @@ mod tests {
         );
         let ok: c_int = 0;
         unsafe {
-            int_post!(hio, hio, ok);
+            int_post!(lib, hio, hio, ok);
         };
         assert_eq!(caller, 7, "a successful hio call writes the slot back");
 
@@ -692,21 +793,21 @@ mod tests {
         let mut ho = int_pre!(p, ho);
         ho.1 = 9;
         unsafe {
-            int_post!(ho, ho, failed);
+            int_post!(lib, ho, ho, failed);
         };
         assert_eq!(
             caller, 0x5678,
             "a failed ho call leaves the caller's handle"
         );
         unsafe {
-            int_post!(ho, ho, ok);
+            int_post!(lib, ho, ho, ok);
         };
         assert_eq!(caller, 9, "a successful ho call writes the slot");
 
         // The other kinds are unchanged by the prologue and the epilogue.
         let h = int_pre!(caller, h);
         assert_eq!(h, 9);
-        int_post!(h, h, failed);
+        int_post!(lib, h, h, failed);
     }
 }
 

@@ -282,6 +282,7 @@ impl Consts {
                 errors_return: 0x5400_0001,
                 // ROMIO's `MPI_FILE_NULL` is `((MPI_File)0)`.
                 file_null: 0,
+                // `(MPI_Status *)1`: MPICH `v4.3.2` `src/include/mpi.h.in` L546-547.
                 status_ignore: 1,
                 in_place: usize::MAX,
                 unweighted: 0,
@@ -463,6 +464,8 @@ impl Consts {
                 op_bxor: 0x5800000a,
                 op_minloc: 0x5800000b,
                 op_maxloc: 0x5800000c,
+                // `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` follow `count_lo` and `count_hi_and_cancelled`:
+                // MPICH `v4.3.2` `src/include/mpi.h.in` L378-384.
                 status_offsets: (8, 12, 16),
             },
             Family::StandardAbi => Consts {
@@ -480,6 +483,8 @@ impl Consts {
                 errors_return: 0x143,
                 // `((MPI_File)0x00000118)` in `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h` (L77).
                 file_null: 0x118,
+                // `((MPI_Status*)0)`: header only, no lane. `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h`
+                // L280-281.
                 status_ignore: 0,
                 in_place: 1,
                 unweighted: 10,
@@ -660,6 +665,8 @@ impl Consts {
                 op_bxor: 0x2a,
                 op_minloc: 0x38,
                 op_maxloc: 0x39,
+                // `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` come first, then `MPI_internal[5]`: header only, no
+                // lane. `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h` L40-45.
                 status_offsets: (0, 4, 8),
             },
             Family::OpenMpi => Consts {
@@ -679,6 +686,7 @@ impl Consts {
                 // `ompi/file/file.c` (tags `v4.1.6` L48 and `v5.0.10` L50), so the eager lookup
                 // is safe.
                 file_null: addr("ompi_mpi_file_null"),
+                // `((MPI_Status *) 0)`: Open MPI `v5.0.10` `ompi/include/mpi.h.in` L934-935.
                 status_ignore: 0,
                 in_place: 1,
                 unweighted: 2,
@@ -861,6 +869,8 @@ impl Consts {
                 op_bxor: addr("ompi_mpi_op_bxor"),
                 op_minloc: addr("ompi_mpi_op_minloc"),
                 op_maxloc: addr("ompi_mpi_op_maxloc"),
+                // `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` come first, then `_cancelled` and `_ucount`: Open MPI
+                // `v5.0.10` `ompi/include/mpi.h.in` L455-467.
                 status_offsets: (0, 4, 8),
             },
         }

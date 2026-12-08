@@ -95,9 +95,16 @@ another `long double`, those accessors return handles that library does not have
 The pointer sentinels `RSMPI_IN_PLACE`, `RSMPI_UNWEIGHTED` and `RSMPI_WEIGHTS_EMPTY` return the
 loaded family's own value (MPICH reads the contents of its exported `MPI_UNWEIGHTED` and
 `MPI_WEIGHTS_EMPTY` variables at load) and the thunks pass them through. `RSMPI_STATUS_IGNORE` stays
-the neutral null. `RSMPI_BOTTOM`, `RSMPI_STATUSES_IGNORE`, `RSMPI_ERRCODES_IGNORE`,
-`RSMPI_ARGV_NULL`, `RSMPI_ARGVS_NULL` and the `RSMPI_F_*` status sentinels stay stubs until a test
-can reach them (`mpi-native-sys/gen/coverage.md` gives the reason of each).
+the neutral null: the thunks translate it to the family's own `MPI_STATUS_IGNORE`. `RSMPI_BOTTOM`,
+`RSMPI_STATUSES_IGNORE`, `RSMPI_ERRCODES_IGNORE`, `RSMPI_ARGV_NULL`, `RSMPI_ARGVS_NULL` and the
+`RSMPI_F_*` status sentinels stay stubs until a test can reach them (`mpi-native-sys/gen/coverage.md` gives the reason of each).
+`MPI_Probe`, `MPI_Improbe`, `MPI_Sendrecv` and `MPI_Sendrecv_replace` write an `MPI_Status` and need no
+request, so they are carried (scenario `status_out`): the thunk reads the library's status back into
+the neutral one. Every other call that writes an `MPI_Status` stays a stub: the ones that complete a
+single request (`MPI_Wait`, `MPI_Test`, `MPI_Request_get_status`) wait for the nonblocking sends and
+receives, the ones that take a status array wait for a per-family array layout, and the MPI-IO reads
+and writes and `MPI_Status_set_*` and `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are not
+carried yet.
 MPI-IO is carried only where no `MPI_Status` is written: `MPI_File_open`, `_close`, `MPI_File_delete`,
 `_set_size`, `_get_size`, `_preallocate`, `_get_amode`, `_seek`, `_get_position`, `_get_byte_offset`,
 `_set_view`, `_get_view` (predefined types only), `_get_type_extent`, `_set_atomicity`,

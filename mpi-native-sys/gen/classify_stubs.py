@@ -102,6 +102,16 @@ OUT_HANDLE_KINDS = {
     "MPI_File_get_errhandler": {"errhandler": "ho"},
 }
 
+# The `status-out` names the generator opens, each with the scenario of `tests/native_collectives.rs`
+# that exercises it. A `*mut MPI_Status` argument becomes the `s` kind only for these names, which
+# the `thunk!` macro reads back (`read_status`) after the call. Every other `status-out` name stays
+# a stub. A name is added together with its test.
+STATUS_OUT = {
+    "MPI_Probe": "status_out",
+    "MPI_Sendrecv": "status_out",
+    "MPI_Sendrecv_replace": "status_out",
+}
+
 # The MPI-IO names whose only file argument is an `MPI_File` by value (kind `f`), or that have no
 # file handle at all (`MPI_File_delete`), and that the generator opens. Together with the
 # `MPI_File_*` keys of `OUT_HANDLE_KINDS` they are `FILE_NAMES`. Every other name with an
@@ -318,6 +328,8 @@ def mechanical_thunk(name, argstr, ret):
             parts.append(f"h {n}")
         elif t == "*const MPI_Status":
             parts.append(f"cs {n}")
+        elif t == "*mut MPI_Status" and name in STATUS_OUT:
+            parts.append(f"s {n}")
         elif re.fullmatch(r"(\*(mut|const) )*(c_void|c_int|c_char|c_double|MPI_Aint|MPI_Count|MPI_Offset)|c_int|c_double|MPI_Aint|MPI_Count|MPI_Offset", t):
             parts.append(f"v {n}: {t}")
         else:
@@ -345,6 +357,8 @@ def is_generated(name, kind, args, ret, flags=None):
         return n_out == len(OUT_HANDLE_KINDS[name]) and all(
             n in OUT_HANDLE_KINDS[name] for n, t in split_sig(args.rstrip(","))
             if re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES)
+    if name in STATUS_OUT and "status-out" in reasons and set(reasons) <= {"status-out", "width"}:
+        return not any("MPI_Fint" in r for r in reasons.get("width", []))
     if bucket == "width" and set(reasons) == {"width"}:
         return not any("MPI_Fint" in r for r in reasons["width"]) and not re.search(r"_(c2f|f2c)$", name)
     return False
@@ -361,6 +375,10 @@ def render_coverage(surface):
         gen = "generated" if is_generated(name, kind, args, ret) else "stub"
         if gen == "generated" and name in OUT_HANDLE_KINDS:
             r += "; allowlisted: " + ", ".join(f"`{n}` is `{k}`" for n, k in OUT_HANDLE_KINDS[name].items())
+        elif gen == "generated" and name in STATUS_OUT:
+            r += f"; allowlisted: scenario `{STATUS_OUT[name]}`"
+        elif b == "status-out":
+            r += "; not in the status-out allowlist (opens with an entry in `STATUS_OUT` and a test)"
         elif b == "handle-out":
             r += "; not in the out-handle allowlist (opens with an entry in `OUT_HANDLE_KINDS` and a test)"
         rows.append((name, b, r, "; ".join(f), gen))
