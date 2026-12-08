@@ -614,6 +614,9 @@ pub const RSMPI_MAX_OBJECT_NAME: usize = MPI_MAX_OBJECT_NAME;
 /// at `v4.3.2`), the standard ABI 256 (`mpi-abi-stubs` `d224b2bf`), Open MPI's default 36 (a
 /// configure option, `OPAL_MAX_INFO_KEY` in `mpi.h.in` at `v5.0.10`). Like the real constant it
 /// is the length without the terminating NUL: a buffer takes `RSMPI_MAX_INFO_KEY + 1` bytes.
+/// This is not the loaded library's own value (on the `mpi-sys-backend` the name is that); a key
+/// longer than the loaded library's bound still fails at the call, like for
+/// [`MPI_MAX_OBJECT_NAME`].
 pub const MPI_MAX_INFO_KEY: usize = 256;
 /// See [`MPI_MAX_INFO_KEY`].
 pub const RSMPI_MAX_INFO_KEY: usize = MPI_MAX_INFO_KEY;
@@ -621,7 +624,8 @@ pub const RSMPI_MAX_INFO_KEY: usize = MPI_MAX_INFO_KEY;
 /// Upper bound over the families of the longest data representation name: MPICH 128
 /// (`mpio.h.in` at `v4.3.2`), the standard ABI 128 (`mpi-abi-stubs` `d224b2bf`), Open MPI's
 /// default 128 (a configure option, `OPAL_MAX_DATAREP_STRING` in `mpi.h.in` at `v5.0.10`).
-/// Without the terminating NUL, like [`MPI_MAX_INFO_KEY`].
+/// Without the terminating NUL, like [`MPI_MAX_INFO_KEY`]; and like it an upper bound, not the
+/// loaded library's own value (which the `mpi-sys-backend` name is).
 pub const MPI_MAX_DATAREP_STRING: usize = 128;
 /// See [`MPI_MAX_DATAREP_STRING`].
 pub const RSMPI_MAX_DATAREP_STRING: usize = MPI_MAX_DATAREP_STRING;

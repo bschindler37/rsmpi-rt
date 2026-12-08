@@ -1337,7 +1337,7 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // barrier keeps a fast rank's next size change from racing a slow rank's `get_size`.
     check(
         unsafe { ffi::MPI_File_set_size(fh, 100) },
-        "MPI_File_set_size",
+        "MPI_File_set_size (grow to 100, shared file)",
     );
     assert_eq!(file_size(fh), 100, "get_size after set_size");
     comm.barrier();
@@ -1351,7 +1351,7 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // 8. Truncation reaches the file system.
     check(
         unsafe { ffi::MPI_File_set_size(fh, 64) },
-        "MPI_File_set_size",
+        "MPI_File_set_size (truncate to 64, shared file)",
     );
     check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync");
     comm.barrier();
@@ -1385,7 +1385,7 @@ fn mpi_io(comm: &SimpleCommunicator) {
     comm.barrier();
     check(
         unsafe { ffi::MPI_File_set_size(fh, 100) },
-        "MPI_File_set_size",
+        "MPI_File_set_size (grow to 100 for the view, shared file)",
     );
     let native = b"native\0";
     check(
@@ -1487,7 +1487,7 @@ fn mpi_io(comm: &SimpleCommunicator) {
     check(rc, "MPI_File_open (self)");
     check(
         unsafe { ffi::MPI_File_set_size(fh, 16) },
-        "MPI_File_set_size",
+        "MPI_File_set_size (16, own file over MPI_COMM_SELF)",
     );
     file_close(&mut fh);
 
@@ -1533,7 +1533,7 @@ fn mpi_io(comm: &SimpleCommunicator) {
     check(rc, "MPI_File_open (RDWR)");
     check(
         unsafe { ffi::MPI_File_set_size(fh, 24) },
-        "MPI_File_set_size",
+        "MPI_File_set_size (24, own file over MPI_COMM_SELF)",
     );
     file_close(&mut fh);
     let (rc, mut fh) = file_open(selfc, &own, rdwr | append);
