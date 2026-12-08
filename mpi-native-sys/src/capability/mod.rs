@@ -30,8 +30,9 @@ mod tests {
     //! (`RUST_ONLY`, `CONSTANT_FNS` in `gen/classify_stubs.py`), and repeating it here would
     //! only echo the literal.
 
-    use super::*;
     use std::collections::BTreeSet;
+
+    use super::*;
 
     fn collapse(s: &str) -> String {
         s.split_whitespace().collect::<Vec<_>>().join(" ")
