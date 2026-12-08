@@ -17,6 +17,10 @@
 //! * **control** (unset or empty): the same two functions are called for real on the library
 //!   the loader finds, so the patched run differs from this one only by the hidden names.
 //!
+//! Each mode also asks the run-time query (`ffi::capability::availability`, and
+//! `mpi::environment::is_supported`) about the two names, before the first call and after the
+//! calls, and about their neighbours, a constant and a stub.
+//!
 //! Every counter assertion is exact because `harness = false` makes the process
 //! single-threaded: nothing else can raise in between. `MPI_NATIVE_LIB` and
 //! `RSMPI_NATIVE_EXPECT_FAMILY` behave as in `native_collectives`.
@@ -28,7 +32,14 @@ use std::{
     ptr,
 };
 
-use mpi::ffi;
+use mpi::{
+    environment::is_supported,
+    ffi::{
+        self,
+        capability::{availability, Availability},
+        UnsupportedReason,
+    },
+};
 
 /// The one line `ci/run-native-scenarios.sh` would accept as "no MPI library here, skip". The
 /// script's section never reads it: it skips on the shared decision before it runs this binary.
@@ -112,6 +123,19 @@ fn main() {
     } else {
         patched(&missing, rank);
     }
+    println!(
+        "rank {rank}: not_exported: availability: {} ({})",
+        if missing.is_empty() {
+            "control"
+        } else {
+            "patched"
+        },
+        if missing.is_empty() {
+            "both Available"
+        } else {
+            "both NotExported before and after the calls"
+        }
+    );
     unsafe {
         check(ffi::MPI_Barrier(ffi::RSMPI_COMM_WORLD()), "MPI_Barrier");
         check(ffi::MPI_Finalize(), "MPI_Finalize");
@@ -157,7 +181,44 @@ fn assert_raises_not_exported(name: &str, short: &str, attempt: &str) {
     );
 }
 
+/// What the query says about `name`, and that `is_supported` agrees (`true` only for `Available`).
+fn assert_availability(name: &str, expected: Availability, when: &str) {
+    assert_eq!(
+        availability(name).ok(),
+        Some(expected),
+        "availability({name}) {when}"
+    );
+    assert_eq!(
+        is_supported(name),
+        expected == Availability::Available,
+        "is_supported({name}) {when}"
+    );
+}
+
+/// The answers that do not depend on the mode: a constant, a stub, a neighbour of the two names.
+fn assert_unchanged_answers(when: &str) {
+    assert_availability("RSMPI_COMM_WORLD", Availability::Available, when);
+    assert_availability(
+        "MPI_Alltoallw",
+        Availability::Unsupported(UnsupportedReason::Stub),
+        when,
+    );
+    for neighbour in ["MPI_Comm_size", "MPI_Comm_dup", "MPI_Errhandler_free"] {
+        assert_availability(neighbour, Availability::Available, when);
+    }
+}
+
 fn patched(missing: &[&str], rank: i32) {
+    // Before any call of the two names: the answer comes from the lookup alone.
+    for name in missing {
+        assert_availability(
+            name,
+            Availability::Unsupported(UnsupportedReason::NotExported),
+            "before the call",
+        );
+    }
+    assert_unchanged_answers("in the patched run, before the calls");
+    assert_eq!(ffi::stub_hits(), 0, "the query raised an unsupported call");
     // The expected panics are silent and the previous hook comes back afterwards. An assertion
     // that fails in between is caught here, so the hook is restored, and reported (the silent
     // hook would hide its message) before the unwind goes on.
@@ -183,6 +244,15 @@ fn patched(missing: &[&str], rank: i32) {
         std::panic::resume_unwind(failure);
     }
 
+    for name in missing {
+        assert_availability(
+            name,
+            Availability::Unsupported(UnsupportedReason::NotExported),
+            "after the calls",
+        );
+    }
+    assert_unchanged_answers("in the patched run, after the calls");
+
     // The carried neighbours still work, and one other hand-written function runs for real.
     unsafe {
         let mut size = 0;
@@ -204,6 +274,14 @@ fn patched(missing: &[&str], rank: i32) {
 }
 
 fn control(rank: i32) {
+    for name in [THUNK, HAND_WRITTEN] {
+        assert_availability(
+            name,
+            Availability::Available,
+            "in the control run, before the call",
+        );
+    }
+    assert_unchanged_answers("in the control run, before the calls");
     unsafe {
         let mut buf: [c_char; ffi::RSMPI_MAX_OBJECT_NAME] = [0; ffi::RSMPI_MAX_OBJECT_NAME];
         let mut len = 0;
@@ -230,6 +308,14 @@ fn control(rank: i32) {
             "MPI_Errhandler_free",
         );
     }
+    for name in [THUNK, HAND_WRITTEN] {
+        assert_availability(
+            name,
+            Availability::Available,
+            "in the control run, after the call",
+        );
+    }
+    assert_unchanged_answers("in the control run, after the calls");
     assert_eq!(
         ffi::stub_hits(),
         0,

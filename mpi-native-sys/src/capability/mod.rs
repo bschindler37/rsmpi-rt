@@ -1,5 +1,6 @@
 //! B: which `ffi` names this crate carries, and what each needs at run time. Generated data
-//! (`carried.rs`); the run-time query that combines it with the loaded library is a later step.
+//! (`carried.rs`). A, [`availability`], combines it with the refusal list and the library
+//! loaded in this process.
 //!
 //! `CARRIED` covers the root `ffi` names of these kinds, taken from every file `lib.rs`
 //! glob-re-exports (`pub use <module>::*;`) except `stubs.rs`: functions (`pub fn`, `thunk!`,
@@ -12,6 +13,8 @@
 //! Under the `mpi-native-sys-backend` feature of `rsmpi-rt`, `mpi::ffi` is
 //! `pub use mpi_native_sys::*;`, so this module is reachable there as `mpi::ffi::capability`
 //! (and not under the default `mpi-sys` backend, whose `ffi` has no such module).
+
+use crate::{detect::LoadError, UnsupportedReason};
 
 /// What a carried name needs at run time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +31,61 @@ pub enum Backing {
 
 mod carried;
 pub use carried::{CARRIED, STUBS};
+
+/// Whether a name can be called on the library in this process (the answer of [`availability`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Availability {
+    /// A call can reach the library (or Rust code that needs none).
+    Available,
+    /// A call raises `UnsupportedMpiCall` with this reason.
+    Unsupported(UnsupportedReason),
+    /// Not a name of this crate's `ffi` (neither carried nor stubbed).
+    UnknownName,
+}
+
+/// A: whether `name` can be called on the library in this process. `name` is the full C name
+/// (`MPI_Allreduce`, `RSMPI_COMM_WORLD`, `MPIX_...`); the payload of a raised
+/// `UnsupportedMpiCall` keeps the short name.
+///
+/// It answers in this order:
+///
+/// 1. a name in [`STUBS`] is `Unsupported(Stub)`, without a library;
+/// 2. a name that is not a key of [`CARRIED`] is `UnknownName`, without a library;
+/// 3. a [`Backing::Rust`] name (`MPI_Aint_add`, `RSMPI_SUCCESS`, the `pub const` values such as
+///    `STATUS_BYTES`) is `Available`, without a library: no call of it reaches one;
+/// 4. otherwise it needs the library: it attaches to the one already in the process
+///    ([`loader::library`](crate::loader::library)) and returns that function's error when there
+///    is none. **It never loads a library**, so asking cannot change what the process runs on;
+/// 5. a name refused on that library (`MPI_Abort` while a host owns MPI) is `Unsupported(Refused)`;
+/// 6. a [`Backing::Constant`] name is `Available`. A data symbol the constants need and the
+///    library lacks fails the load, so once a library is attached a constant is `Available`;
+/// 7. a [`Backing::Symbol`] name is `Available` when the library exports it and
+///    `Unsupported(NotExported)` when not: the lookup a call would do.
+///
+/// It never raises and does not touch `stub_hits`.
+pub fn availability(name: &str) -> Result<Availability, LoadError> {
+    if STUBS.contains(&name) {
+        return Ok(Availability::Unsupported(UnsupportedReason::Stub));
+    }
+    let Some((_, backing)) = CARRIED.iter().find(|(n, _)| *n == name) else {
+        return Ok(Availability::UnknownName);
+    };
+    if matches!(backing, Backing::Rust) {
+        return Ok(Availability::Available);
+    }
+    let lib = crate::loader::library()?;
+    if crate::refused(lib, name) {
+        return Ok(Availability::Unsupported(UnsupportedReason::Refused));
+    }
+    Ok(match backing {
+        Backing::Rust | Backing::Constant => Availability::Available, // Rust returned above
+        Backing::Symbol(symbol) => match crate::functions::exported(lib, symbol) {
+            Some(_) => Availability::Available,
+            None => Availability::Unsupported(UnsupportedReason::NotExported),
+        },
+    })
+}
 
 #[cfg(test)]
 mod tests {
@@ -50,6 +108,45 @@ mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
+
+    /// Answers that need no library. They prove the comparisons only: that a name is looked up in
+    /// the lists. Nothing here says a library answers right (the scenario tests do, on the legs).
+    #[test]
+    fn availability_without_a_library() {
+        for stub in ["MPI_Alltoallw", "MPIX_Query_cuda_support"] {
+            assert_eq!(
+                availability(stub).ok(),
+                Some(Availability::Unsupported(UnsupportedReason::Stub)),
+                "{stub}"
+            );
+        }
+        assert_eq!(
+            availability("MPI_Foo").ok(),
+            Some(Availability::UnknownName)
+        );
+    }
+
+    /// Every `Backing::Rust` name (functions, accessors and the `pub const` values such as
+    /// `STATUS_BYTES` and `RSMPI_MAX_INFO_KEY`) is `Available` with no library attached: the whole
+    /// backing class from the generated list, not a sample. The unit-test binary attaches none.
+    #[test]
+    fn rust_backed_names_are_available_without_a_library() {
+        let rust: Vec<_> = CARRIED
+            .iter()
+            .filter(|(_, b)| matches!(b, Backing::Rust))
+            .map(|(n, _)| *n)
+            .collect();
+        for name in ["MPI_Aint_add", "STATUS_BYTES", "RSMPI_MAX_INFO_KEY"] {
+            assert!(rust.contains(&name), "{name} is Backing::Rust");
+        }
+        for name in rust {
+            assert_eq!(
+                availability(name).ok(),
+                Some(Availability::Available),
+                "{name}"
+            );
+        }
+    }
 
     fn collapse(s: &str) -> String {
         s.split_whitespace().collect::<Vec<_>>().join(" ")

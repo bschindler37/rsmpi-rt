@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+`mpi_native_sys::capability::availability` (A of
+[#10](https://github.com/tensor4all/rsmpi-rt/issues/10) question 2) answers at run time, from the
+carried list, the refusal list and a lookup in the loaded library, whether a full C name can be
+called (`Availability::{Available, Unsupported(reason), UnknownName}`). It only attaches to a
+library already in the process and never loads one, so it is an `Err` before one is attached,
+except for a stub, an unknown name and a name computed in Rust that needs no library
+(`MPI_Aint_add`, `RSMPI_SUCCESS`, the `pub const` values such as `STATUS_BYTES`), which it answers
+without one. `mpi::environment::is_supported` is the bool for both backends (`true` for every name
+on `mpi-sys-backend`; native: `Available` only, `false` before a library is attached unless the name
+needs none). The README
+states the supported floor ("Supported libraries").
+
 The arithmetic and bit-op reduction scenario (`all_reduce_arithmetic_and_bit_ops`) now uses inputs
 whose results differ, do not overflow and are exact at every rank count from 2 (it failed at 3 ranks
 and overflowed at 16).
@@ -78,7 +90,8 @@ stubbed names and what each carried name needs at run time (B of
 glob-re-exports (not `pub type` / `struct` / `enum`, nor names that exist only behind
 `consts::`, `loader::` or `detect::`). It is written by `gen/gen_carried.py` (also run by
 `gen_stubs.py`), and a unit test fails when the sources and the list disagree, name by name and
-backing by backing. It says nothing about the loaded library; the run-time query comes later.
+backing by backing. It says nothing about the loaded library; `availability` (above) combines it
+with one.
 Under `mpi-native-sys-backend` it is reachable as `mpi::ffi::capability` (`mpi::ffi` globs
 `mpi_native_sys::*`); the default `mpi-sys` backend has no such module.
 

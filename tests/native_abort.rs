@@ -28,7 +28,16 @@ use std::{
     ptr,
 };
 
-use mpi::{collective::SystemOperation, ffi, topology::SimpleCommunicator, traits::*};
+use mpi::{
+    collective::SystemOperation,
+    environment::is_supported,
+    ffi::{
+        self,
+        capability::{availability, Availability},
+    },
+    topology::SimpleCommunicator,
+    traits::*,
+};
 
 const ERRORCODE: i32 = 7;
 
@@ -159,6 +168,18 @@ fn load_like_a_host() {
 }
 
 fn host(comm: &SimpleCommunicator, rank: i32) {
+    // The query says it is refused before the refusal is exercised, and does not count it.
+    assert_eq!(
+        availability("MPI_Abort").ok(),
+        Some(Availability::Unsupported(ffi::UnsupportedReason::Refused)),
+        "availability(MPI_Abort) under a host"
+    );
+    assert!(
+        !is_supported("MPI_Abort"),
+        "is_supported(MPI_Abort) under a host"
+    );
+    assert_eq!(ffi::stub_hits(), 0, "the query raised or counted");
+    println!("rank {rank}: availability: MPI_Abort Unsupported(Refused) under a host");
     std::panic::set_hook(Box::new(|_| {}));
     let before = ffi::stub_hits();
     let outcome = catch_unwind(AssertUnwindSafe(|| unsafe {
@@ -202,6 +223,17 @@ fn standalone(comm: &SimpleCommunicator, rank: i32) {
         write_marker(&format!("panicked.r{rank}"), &format!("{info}\n"));
         default_hook(info);
     }));
+    // Standalone: the call is real, and the query says so before it.
+    assert_eq!(
+        availability("MPI_Abort").ok(),
+        Some(Availability::Available),
+        "availability(MPI_Abort) standalone"
+    );
+    assert!(
+        is_supported("MPI_Abort"),
+        "is_supported(MPI_Abort) standalone"
+    );
+    println!("rank {rank}: availability: MPI_Abort Available standalone");
     if rank == 0 {
         println!("rank 0: about to abort with errorcode {ERRORCODE}");
         let _ = std::io::stdout().flush();
