@@ -104,14 +104,54 @@ check_record() {
 # The NOT EXERCISED check of one main run, on that run's own log. A scenario that cannot run its
 # check on this library or rank count prints `rank N: <scenario>: NOT EXERCISED: <reason>` and
 # still counts as passed, so without this check a leg could silently stop exercising a check. No
-# leg prints such a line today (the run linked in the PR text), so every one is a failure; a
-# library that legitimately lacks a check must add an explicit allowance here in the same change.
+# x86_64 leg prints such a line today (the run linked in the PR text), so every one is a failure;
+# a library that legitimately lacks a check must add an explicit allowance here in the same
+# change.
 # The match is the substring `: NOT EXERCISED:` anywhere in a line (`grep -aF`), not anchored on
 # `rank N:`, so a launcher prefix or interleaved output cannot hide it, and every rank's lines are
 # read. Only the two main runs are scanned: the pre-MPI_Init stage runs only `all_gather` and
 # native_abort runs no scenario, and neither has a NOT EXERCISED branch. The log is the file the
 # run's output was redirected to and check_record has just read it, but a missing or unreadable
 # log fails here too (grep status 2) rather than count as "no line".
+#
+# The one allowance, ne_allowed below: `all_reduce_long_double` encodes the layout of `long
+# double` only for x86-64 (x87 80-bit extended precision), and on any other target it prints
+# this line instead of guessing a layout (tests/native_collectives.rs). So on a host whose
+# `uname -m` is not x86_64 (an aarch64 runner, where `long double` is IEEE binary128; encoding
+# it is the sub-issue proposed on #17) that one line, once per log, is not a failure. On
+# x86_64 it still fails: there the scenario runs, and the line would mean it stopped. Every
+# other NOT EXERCISED line fails on every host. The match is on the whole text of the line: a
+# line that ends with it, and whose prefix has no `NOT EXERCISED` of its own (so a launcher
+# prefix is tolerated like in the scan above, but merged output of two ranks is not), not on a
+# part of the reason. The allowance goes when the binary128 layout is encoded. macOS needs no
+# allowance and no change: the native backend is Linux-only (`detect_in_process` in
+# mpi-native-sys/src/loader.rs), so a run there prints the skip marker and no scenario runs
+# (nothing to scan), or fails earlier when a family is expected.
+ne_allowed="rank 0: all_reduce_long_double: NOT EXERCISED: long double layout of this target is not encoded"
+# Filter: copy stdin to stdout without the first line that ends with ne_allowed. A function of
+# its own because a `case` inside `$(...)` does not parse in the bash 3.2 of macOS's /bin/sh.
+drop_allowed_not_exercised() {
+  seen=0
+  while IFS= read -r ne_line; do
+    case "${ne_line}" in
+    *"${ne_allowed}")
+      # What precedes the text must not hide another line (two ranks' output merged onto one
+      # line): only that one allowed line is dropped.
+      ne_before=${ne_line%"${ne_allowed}"}
+      case "${ne_before}" in
+      *"NOT EXERCISED"*) ;;
+      *)
+        if [ "${seen}" -eq 0 ]; then
+          seen=1
+          continue
+        fi
+        ;;
+      esac
+      ;;
+    esac
+    printf '%s\n' "${ne_line}"
+  done
+}
 # Usage: check_not_exercised <log> <what>
 check_not_exercised() {
   ne_log=$1
@@ -121,6 +161,13 @@ check_not_exercised() {
   case "${ne_rc}" in
   1) return 0 ;;
   0)
+    if [ "$(uname -m)" != x86_64 ]; then
+      ne_lines=$(printf '%s\n' "${ne_lines}" | drop_allowed_not_exercised)
+      if [ -z "${ne_lines}" ]; then
+        echo "${ne_what}: allowed: '${ne_allowed}' (host $(uname -m) is not x86_64)"
+        return 0
+      fi
+    fi
     echo "${ne_what}: a scenario did not exercise its check (NOT EXERCISED), which no leg is allowed to do:" >&2
     printf '%s\n' "${ne_lines}" >&2
     exit 1

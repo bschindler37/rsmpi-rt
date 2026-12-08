@@ -1303,10 +1303,16 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // the count is not pinned. What it promises is that keys `0..nkeys` exist: each one named by
     // `MPI_Info_get_nthkey` must be defined, with a value length, in the same object.
     for n in 0..nkeys {
-        let mut key = [0 as c_char; 512];
+        // The buffer is filled with a non-NUL byte, so that a key which is not terminated
+        // inside the documented bound shows (`RSMPI_MAX_INFO_KEY` counts without the NUL).
+        let mut key = [1 as c_char; ffi::RSMPI_MAX_INFO_KEY + 1];
         check(
             unsafe { ffi::MPI_Info_get_nthkey(info, n, key.as_mut_ptr()) },
             "MPI_Info_get_nthkey",
+        );
+        assert!(
+            key.contains(&0),
+            "hint {n} of {nkeys}: the key is not NUL-terminated within RSMPI_MAX_INFO_KEY + 1 bytes"
         );
         let (mut valuelen, mut defined): (c_int, c_int) = (-1, 0);
         check(
@@ -1400,14 +1406,16 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // need no freeing in either library. A library that returned duplicates of `etype` or
     // `filetype` would leak them here, because they are not freed; the scenario does not free
     // them because both CI libraries return the predefined handles (asserted below) and
-    // `get_view` is scoped to predefined types. The datarep buffer is larger than any library's
-    // `MPI_MAX_DATAREP_STRING` (Open MPI copies it unbounded).
+    // `get_view` is scoped to predefined types. The datarep buffer takes
+    // `RSMPI_MAX_DATAREP_STRING + 1` bytes (the upper bound over the families, and the NUL),
+    // filled with a non-NUL byte first: Open MPI copies the name without a bound, so a name
+    // that did not fit would write past it, and one not terminated inside it shows below.
     let (mut disp, mut etype, mut filetype): (
         ffi::MPI_Offset,
         ffi::MPI_Datatype,
         ffi::MPI_Datatype,
     ) = (-1, ffi::RSMPI_DATATYPE_NULL(), ffi::RSMPI_DATATYPE_NULL());
-    let mut datarep = [0 as c_char; 512];
+    let mut datarep = [1 as c_char; ffi::RSMPI_MAX_DATAREP_STRING + 1];
     check(
         unsafe {
             ffi::MPI_File_get_view(
@@ -1422,6 +1430,10 @@ fn mpi_io(comm: &SimpleCommunicator) {
     );
     assert_eq!(disp, 8, "view displacement");
     assert_eq!((etype, filetype), (int32, int32), "view etype and filetype");
+    assert!(
+        datarep.contains(&0),
+        "view data representation is not NUL-terminated within RSMPI_MAX_DATAREP_STRING + 1 bytes"
+    );
     let datarep = unsafe { CStr::from_ptr(datarep.as_ptr()) };
     assert_eq!(datarep.to_bytes(), b"native", "view data representation");
 
