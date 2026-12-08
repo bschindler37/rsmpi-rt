@@ -75,6 +75,14 @@ jobs:
             ${{ matrix.version_prefix }}*) ;;
             *) echo "::error::${{ matrix.mpi_package }} ${version} is outside the documented range ${{ matrix.version_prefix }}* of the ${{ matrix.image }} leg"; exit 1 ;;
           esac
+      - name: Build all examples and tests
+        # Build only: no example runs here. An example or test that names something only the
+        # `mpi-sys` bindings have (a C macro such as `MPI_ERR_RANK`) fails to compile, and
+        # nothing else in CI builds them under this backend (`ci/run-examples.sh` runs under
+        # `test.yaml` with `mpi-sys-backend`).
+        run: |
+          cargo build --examples --tests --no-default-features --features mpi-native-sys-backend
+          cargo build --examples --tests --no-default-features --features mpi-native-sys-backend,user-operations,derive,complex
       - name: Native scenarios
         env:
           # Fail if the loader resolves another family than this leg installed.

@@ -21,6 +21,12 @@ all three families, MPICH's ROMIO included, so it is passed through and never na
 Reads and writes, the shared file pointer, split collectives, nonblocking I/O, `RSMPI_MODE_WRONLY`,
 `_UNIQUE_OPEN` and `_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs.
 
+`examples/errors_return` builds on `mpi-native-sys-backend` again: it named the C macro
+`ffi::MPI_ERR_RANK`, which only the `mpi-sys` bindings have. `mpi-sys` gets `RSMPI_ERR_RANK_fn()`,
+the accessor `mpi-native-sys` already carried, and the example uses it. `native.yml` now builds
+every example and test target under `mpi-native-sys-backend` (also with `user-operations`,
+`derive` and `complex`), so another name that only one backend has fails CI on all four legs.
+
 **Breaking.** `mpi-native-sys` 0.2.0 (part of #10, the maintainer's decision on question 2):
 `UnsupportedMpiCall` has a new field `reason: UnsupportedReason`, and both types are
 `#[non_exhaustive]`, so other crates build a payload with the new `UnsupportedMpiCall::new(name,

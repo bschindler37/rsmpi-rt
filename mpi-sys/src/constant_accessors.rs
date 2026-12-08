@@ -214,6 +214,9 @@ pub fn RSMPI_WIN_NULL_fn() -> MPI_Win {
 pub fn RSMPI_SUCCESS_fn() -> std::os::raw::c_int {
     MPI_SUCCESS as std::os::raw::c_int
 }
+pub fn RSMPI_ERR_RANK_fn() -> std::os::raw::c_int {
+    MPI_ERR_RANK as std::os::raw::c_int
+}
 pub fn RSMPI_UNIVERSE_SIZE_fn() -> std::os::raw::c_int {
     MPI_UNIVERSE_SIZE as std::os::raw::c_int
 }
