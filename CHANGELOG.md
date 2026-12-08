@@ -174,6 +174,17 @@ exercise them under `mpiexec`. The other `RSMPI_COMBINER_*` stay stubs.
 could silently stop exercising a check; no leg prints one today. A library that legitimately lacks a
 check must add an explicit allowance to the script in the same change.
 
+That guard now has one allowance: on a host whose `uname -m` is not x86_64, the single line
+`rank 0: all_reduce_long_double: NOT EXERCISED: long double layout of this target is not encoded`
+(the scenario encodes only the x86-64 `long double`) is not a failure. It still fails on x86_64,
+every other `NOT EXERCISED` line still fails on every host, and the allowance goes when the
+aarch64 layout is encoded. `RSMPI_MAX_INFO_KEY` and `RSMPI_MAX_DATAREP_STRING` are new in `ffi` on
+both backends (without the terminating NUL, like `RSMPI_MAX_OBJECT_NAME`): on the
+`mpi-sys-backend` the installed library's own `MPI_MAX_INFO_KEY` and `MPI_MAX_DATAREP_STRING`, on
+`mpi-native-sys` an upper bound over the families (256 and 128), not the loaded library's value. The
+`mpi_io` scenario sizes its info-key and data-representation buffers with them instead of a fixed
+512 bytes, and labels each of its `MPI_File_set_size` checks.
+
 ## 0.9.0
 
 **Breaking.** The MPItrampoline/MPIwrapper backend is removed: the `mpi-rt-sys-backend` feature

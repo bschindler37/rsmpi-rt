@@ -223,3 +223,10 @@ pub fn RSMPI_APPNUM_fn() -> std::os::raw::c_int {
 
 // Compile-time size constants
 pub const RSMPI_MAX_OBJECT_NAME: usize = MPI_MAX_OBJECT_NAME as usize;
+/// The installed library's own `MPI_MAX_INFO_KEY` (the longest info key, without the terminating
+/// NUL). `mpi-native-sys` has the same name as an upper bound over the families instead.
+pub const RSMPI_MAX_INFO_KEY: usize = MPI_MAX_INFO_KEY as usize;
+/// The installed library's own `MPI_MAX_DATAREP_STRING` (the longest data representation name,
+/// without the terminating NUL). `mpi-native-sys` has the same name as an upper bound over the
+/// families instead.
+pub const RSMPI_MAX_DATAREP_STRING: usize = MPI_MAX_DATAREP_STRING as usize;
