@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+The arithmetic and bit-op reduction scenario (`all_reduce_arithmetic_and_bit_ops`) now uses inputs
+whose results differ, do not overflow and are exact at every rank count from 2 (it failed at 3 ranks
+and overflowed at 16).
+
 `mpi-native-sys` carries the MPI-IO calls that write no `MPI_Status`: `MPI_File_open`,
 `MPI_File_close`, `MPI_File_delete`, `MPI_File_set_size`, `MPI_File_get_size`,
 `MPI_File_preallocate`, `MPI_File_get_amode`, `MPI_File_seek`, `MPI_File_get_position`,
