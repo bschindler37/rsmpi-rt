@@ -108,7 +108,10 @@ pointer in every family (ROMIO's `ADIOI_FileD *` in MPICH too), so it is never n
 handle. The reads and writes (they return an `MPI_Status`), the shared file pointer, split
 collectives, nonblocking I/O, `MPI_Register_datarep`, `RSMPI_MODE_WRONLY`, `RSMPI_MODE_UNIQUE_OPEN`,
 `RSMPI_MODE_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs. An MPICH built without ROMIO
-exports no `MPI_File_*` symbol, so a carried name panics there. Integer constants
+exports no `MPI_File_*` symbol (unconfirmed: no CI lane runs such a library, see
+[#17](https://github.com/tensor4all/rsmpi-rt/issues/17#issuecomment-7510953438)), so a carried
+`MPI_File_*` call raises `UnsupportedMpiCall` with `reason: NotExported` there. This is shown only
+with a patched copy of each lane's library, not with that build. Integer constants
 pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_LOCK_*`,
 `MPI_COMBINER_*` other than `MPI_COMBINER_NAMED`, `MPI_ROOT`, ...) are still stubs;
 the error classes (`MPI_ERR_*`), the attribute keys and the type classes are carried. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
@@ -116,7 +119,8 @@ increments `mpi_native_sys::stub_hits()`. `ci/run-native-scenarios.sh` runs the 
 `mpiexec` on whatever MPI library is installed (the lanes and versions CI runs are described in
 `.github/workflows/native.yml`), checks that the library exports every carried
 symbol, and runs `tests/native_abort.rs` (the `MPI_Abort` refusal under a host, the real abort
-standalone).
+standalone) and `tests/native_not_exported.rs` (a carried name the library lacks raises
+`NotExported`, on a copy of the library with two names hidden by `ci/hide-symbol.py`).
 
 #### Intentional refusals
 

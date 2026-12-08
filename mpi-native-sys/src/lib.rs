@@ -80,8 +80,8 @@ pub enum UnsupportedReason {
     Stub,
     /// Refused on purpose while a host owns MPI (today only `MPI_Abort`).
     Refused,
-    /// A carried name that the loaded library does not export. Nothing raises this yet; it is
-    /// reserved for the lookup of carried symbols.
+    /// A carried name that the loaded library does not export. Raised at the call, by the
+    /// symbol lookup.
     NotExported,
 }
 
@@ -139,6 +139,11 @@ pub(crate) fn stub(name: &'static str) -> ! {
 /// Raise the refusal of `name`.
 pub(crate) fn refuse(name: &'static str) -> ! {
     raise(name, UnsupportedReason::Refused)
+}
+
+/// Raise the miss of the carried name `name`: the loaded library does not export it.
+pub(crate) fn not_exported(name: &'static str) -> ! {
+    raise(name, UnsupportedReason::NotExported)
 }
 
 /// The calls refused while a host owns MPI.
