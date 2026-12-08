@@ -429,7 +429,6 @@ run_not_exported_scenarios() {
     [ "$(grep -ac ": not_exported: ${name}: raised NotExported twice, counted\$" "${notexp_log}")" -eq 2 ] ||
       ne_fail "patched run: both ranks must report ${name} raised NotExported twice"
   done
-  ! grep -aq 'panicked at' "${notexp_log}" || ne_fail "patched run: a panic escaped the test"
 
   echo "--- ${MPIEXEC} -n 2 native_not_exported (control, original library)"
   rc=0

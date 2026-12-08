@@ -211,9 +211,9 @@ fn control(rank: i32) {
             ffi::MPI_Comm_get_name(ffi::RSMPI_COMM_WORLD(), buf.as_mut_ptr(), &mut len),
             THUNK,
         );
-        // The MPI standard fixes the default name of the predefined communicators: section
-        // "Naming Objects" (8.4 in MPI-2.0; the number in later editions is not verified)
-        // says MPI_COMM_WORLD is named "MPI_COMM_WORLD".
+        // The MPI standard fixes the default name of the predefined communicators: MPI-4.1,
+        // section 8.8 "Naming Objects" (https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node211.htm):
+        // "the names of MPI_COMM_WORLD, MPI_COMM_SELF, [...] will have the default of "MPI_COMM_WORLD", [...]"
         let name = CStr::from_ptr(buf.as_ptr())
             .to_str()
             .expect("name is UTF-8");
