@@ -1744,11 +1744,60 @@ fn raw_all_reduce<T: Copy>(
     result
 }
 
-/// A named op handle and the fold that gives its expected result.
-type NamedOp<T> = (&'static str, ffi::MPI_Op, fn(T, T) -> T);
+/// A named op handle and the fold that gives its expected result. The fold is checked: it is
+/// `None` where the arithmetic overflows, so that an input that does not fit fails loudly.
+type NamedOp<T> = (&'static str, ffi::MPI_Op, fn(T, T) -> Option<T>);
 
-/// `ops`: name, op handle, fold over the values of all ranks. The inputs are asserted to give
-/// pairwise different results, so swapping two op handles cannot pass.
+/// Folds `values` with `f`, front to back; `None` on overflow.
+fn fold_checked<T: Copy>(values: &[T], f: fn(T, T) -> Option<T>) -> Option<T> {
+    values[1..].iter().try_fold(values[0], |a, &b| f(a, b))
+}
+
+/// Launch-free: for every rank count in `2..=MAX_COUNT_CHECKED`, the results of `ops` on
+/// `value(0..count)` do not overflow, are pairwise different, and are the same for two orders of
+/// the fold, forward and reversed (not every order: that every order gives the same result follows
+/// from the closed forms in `all_reduce_arithmetic_and_bit_ops`). The standard does not fix the
+/// order in which a library reduces.
+/// `MAX_COUNT_CHECKED` is arbitrary: it bounds the cost of the loop, not the claim, which rests on
+/// the closed forms in `all_reduce_arithmetic_and_bit_ops`.
+fn assert_ops_tell_apart_at_every_count<T: Copy + PartialEq + std::fmt::Debug>(
+    what: &str,
+    value: impl Fn(i32) -> T,
+    ops: &[NamedOp<T>],
+) {
+    const MAX_COUNT_CHECKED: i32 = 1024;
+    for count in 2..=MAX_COUNT_CHECKED {
+        let all: Vec<T> = (0..count).map(&value).collect();
+        let mut reversed = all.clone();
+        reversed.reverse();
+        let mut expected = Vec::new();
+        for (name, _, f) in ops {
+            let forward = fold_checked(&all, *f)
+                .unwrap_or_else(|| panic!("{what}: {name} overflows at {count} ranks"));
+            let backward = fold_checked(&reversed, *f)
+                .unwrap_or_else(|| panic!("{what}: {name} overflows at {count} ranks"));
+            assert_eq!(
+                forward, backward,
+                "{what}: {name} depends on the order of the fold at {count} ranks"
+            );
+            expected.push(forward);
+        }
+        for i in 0..expected.len() {
+            for j in 0..i {
+                assert_ne!(
+                    expected[i], expected[j],
+                    "{what}: the inputs do not tell {} from {} at {count} ranks",
+                    ops[i].0, ops[j].0
+                );
+            }
+        }
+    }
+}
+
+/// `ops`: name, op handle, checked fold over the values of all ranks. The inputs are asserted to
+/// give pairwise different results at this rank count and, launch-free, at every count from 2 to
+/// 1024, so swapping two op handles cannot pass. `1` rank is out of scope: the distinctness
+/// assertion fires there (every op returns the one value), which is a loud and correct failure.
 fn check_ops<T: Copy + PartialEq + std::fmt::Debug>(
     comm: &SimpleCommunicator,
     what: &str,
@@ -1756,10 +1805,14 @@ fn check_ops<T: Copy + PartialEq + std::fmt::Debug>(
     value: impl Fn(i32) -> T,
     ops: &[NamedOp<T>],
 ) {
+    assert_ops_tell_apart_at_every_count(what, &value, ops);
     let all: Vec<T> = (0..comm.size()).map(&value).collect();
     let expected: Vec<T> = ops
         .iter()
-        .map(|(_, _, f)| all[1..].iter().fold(all[0], |a, &b| f(a, b)))
+        .map(|(name, _, f)| {
+            fold_checked(&all, *f)
+                .unwrap_or_else(|| panic!("{what}: {name} overflows at {} ranks", all.len()))
+        })
         .collect();
     for i in 0..expected.len() {
         for j in 0..i {
@@ -1776,55 +1829,95 @@ fn check_ops<T: Copy + PartialEq + std::fmt::Debug>(
     }
 }
 
-/// `PROD`, `BAND`, `BOR` and `BXOR`. The product differs from the sum (and from `MAX`), and
-/// the three bit operations differ on the chosen bit patterns at 2 and 4 ranks.
+/// Bits 0 and 1 of the bit-op inputs: rank 0 has `0b011`, rank 1 has `0b101`, every other rank 0.
+fn low_bits(rank: i32) -> u8 {
+    match rank {
+        0 => 0b011,
+        1 => 0b101,
+        _ => 0,
+    }
+}
+
+/// `PROD`, `BAND`, `BOR` and `BXOR`. The product differs from the sum (and from `MAX`), and the
+/// three bit operations differ on the chosen bit patterns, at every rank count from 2 (not
+/// verified at 1 rank: `check_ops` fails there by design). The inputs are fixed by closed forms;
+/// `check_ops` also asserts them launch-free for 2 to 1024 ranks, with checked arithmetic.
+///
+/// - `prod i32` and `prod f64`: rank 0 has `5` (`2.5`), rank 1 has `3` (`1.5`), every other rank
+///   `+1` if its rank is even and `-1` if odd. `PROD` is `15` (`3.75`) times the sign of the
+///   number of `-1` inputs, `SUM` is `8` (`4.0`) plus `1` for every even rank from 2 minus `1`
+///   for every odd rank from 3, so it is `8` or `9` (`4.0` or `5.0`), and `MAX` is `5`. These are
+///   pairwise different and never overflow. Every partial result of the `f64` case is a multiple
+///   of `0.25` below 2^53, hence exact, so the order in which a library reduces cannot change
+///   the result. MPI does not fix that order: changing it "may change the result of the
+///   reduction for operations that are not strictly associative and commutative" (MPI-4.1,
+///   section 7.9.1, on `MPI_Reduce`; <https://www.mpi-forum.org/docs/mpi-4.1/mpi41-report/node130.htm>).
+///   The loop checks two orders, forward and reversed; that every order agrees follows from this
+///   closed form.
+/// - bit ops: bit 1 is set on rank 0 only, so `BAND` has it clear and `BOR` and `BXOR` set;
+///   bit 0 is set on ranks 0 and 1 only, so `BOR` has it set and `BXOR` clear. This tells the
+///   three apart at every count from 2, whatever the other bits are. The top bit is set on every
+///   rank, so that a signed datatype or a logical operation would give another answer, and the
+///   bit `8 + r % 20` (`u32`) or `3 + r % 4` (`u8`) makes the rank's contribution visible; no
+///   shift reaches the width of the type.
 fn all_reduce_arithmetic_and_bit_ops(comm: &SimpleCommunicator) {
+    // Rank 0: 5, rank 1: 3, then alternately +1 and -1 (see above).
+    fn sign(r: i32) -> i32 {
+        if r % 2 == 0 {
+            1
+        } else {
+            -1
+        }
+    }
     check_ops(
         comm,
         "prod i32",
         ffi::RSMPI_INT(),
-        |r| r + 2,
+        |r| match r {
+            0 => 5,
+            1 => 3,
+            _ => sign(r),
+        },
         &[
-            ("prod", ffi::RSMPI_PROD(), |a, b| a * b),
-            ("sum", ffi::RSMPI_SUM(), |a, b| a + b),
-            ("max", ffi::RSMPI_MAX(), |a: i32, b| a.max(b)),
+            ("prod", ffi::RSMPI_PROD(), |a: i32, b| a.checked_mul(b)),
+            ("sum", ffi::RSMPI_SUM(), |a, b| a.checked_add(b)),
+            ("max", ffi::RSMPI_MAX(), |a: i32, b| Some(a.max(b))),
         ],
     );
     check_ops(
         comm,
         "prod f64",
         ffi::RSMPI_DOUBLE(),
-        |r| 1.5 + r as f64,
+        |r| match r {
+            0 => 2.5,
+            1 => 1.5,
+            _ => f64::from(sign(r)),
+        },
         &[
-            ("prod", ffi::RSMPI_PROD(), |a, b| a * b),
-            ("sum", ffi::RSMPI_SUM(), |a, b| a + b),
+            ("prod", ffi::RSMPI_PROD(), |a, b| Some(a * b)),
+            ("sum", ffi::RSMPI_SUM(), |a, b| Some(a + b)),
         ],
     );
-    // Unsigned, with the top bit set on every rank so that a signed datatype or a logical
-    // operation would give another answer. Rank r clears bit r + 8 and sets bit r (r < 4):
-    // AND clears bits 8..12 and the low bits, OR keeps the high pattern and the low nibble,
-    // XOR is the parity of the contributions.
     check_ops(
         comm,
         "bit ops u32",
         ffi::RSMPI_UNSIGNED(),
-        |r| (0xf000_0f00u32 & !(1 << (r + 8))) | (1 << r) | 0x8000_0000,
+        |r| 0x8000_0000u32 | u32::from(low_bits(r)) | (1 << (8 + r % 20)),
         &[
-            ("band", ffi::RSMPI_BAND(), |a, b| a & b),
-            ("bor", ffi::RSMPI_BOR(), |a, b| a | b),
-            ("bxor", ffi::RSMPI_BXOR(), |a, b| a ^ b),
+            ("band", ffi::RSMPI_BAND(), |a, b| Some(a & b)),
+            ("bor", ffi::RSMPI_BOR(), |a, b| Some(a | b)),
+            ("bxor", ffi::RSMPI_BXOR(), |a, b| Some(a ^ b)),
         ],
     );
-    // The same on a one-byte datatype (every rank also has bit 7 set).
     check_ops(
         comm,
         "bit ops u8",
         ffi::RSMPI_UNSIGNED_CHAR(),
-        |r| 0x80u8 | (1 << r) | 0x30,
+        |r| 0x80u8 | low_bits(r) | (1 << (3 + r % 4)),
         &[
-            ("band", ffi::RSMPI_BAND(), |a, b| a & b),
-            ("bor", ffi::RSMPI_BOR(), |a, b| a | b),
-            ("bxor", ffi::RSMPI_BXOR(), |a, b| a ^ b),
+            ("band", ffi::RSMPI_BAND(), |a, b| Some(a & b)),
+            ("bor", ffi::RSMPI_BOR(), |a, b| Some(a | b)),
+            ("bxor", ffi::RSMPI_BXOR(), |a, b| Some(a ^ b)),
         ],
     );
 }
