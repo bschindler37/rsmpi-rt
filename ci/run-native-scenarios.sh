@@ -408,7 +408,7 @@ run_not_exported_scenarios() {
     cat "${notexp_log}" >&2
     exit 1
   }
-  hidden="MPI_Comm_get_name MPI_Comm_get_errhandler"
+  hidden="MPI_Comm_get_name MPI_Iprobe"
   ne_binary=$(find_binary native_not_exported)
   # The library of the main run (the same parse as ci/check-native-symbols.sh).
   ne_lib=$(sed -n 's/.*MPI library: \(.*\) ([a-z-]*), [0-9]* ranks.*/\1/p' "${log}" | head -n 1)
@@ -440,7 +440,7 @@ run_not_exported_scenarios() {
   cat "${notexp_log}"
   check_record "${notexp_log}" 2 "native_not_exported control" 0
   [ "${rc}" -eq 0 ] || ne_fail "control run exited ${rc}, expected 0"
-  [ "$(grep -ac ': not_exported: control: MPI_Comm_get_name MPI_Comm_get_errhandler ran$' "${notexp_log}")" -eq 2 ] ||
+  [ "$(grep -ac ': not_exported: control: MPI_Comm_get_name MPI_Iprobe ran$' "${notexp_log}")" -eq 2 ] ||
     ne_fail "control run: both ranks must report that the two functions ran"
   [ "$(grep -ac ': not_exported: availability: control (both Available)$' "${notexp_log}")" -eq 2 ] ||
     ne_fail "control run: both ranks must report the query's Available answers"

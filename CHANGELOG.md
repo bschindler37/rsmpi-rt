@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+`MPI_Comm_get_parent`, `MPI_Comm_dup`, `MPI_Comm_free`, `MPI_Comm_get_errhandler` and
+`MPI_Errhandler_free` are now `thunk!` functions (`ho`/`hio` kinds) instead of hand-written ones.
+The hand-written versions copied the library's slot into the caller's handle after every call, so
+a failed call on an MPICH-ABI library (`rc != MPI_SUCCESS`) overwrote the caller's handle with the
+slot's initial `0`, not even `MPI_COMM_NULL`; the `thunk!` kinds write the handle only on success,
+as `MPI_Group_free` and the other out-handle functions already did. The scenario
+`out_handle_failures` of `tests/native_collectives.rs` makes the four of them that the standard
+lets fail do so under `MPI_ERRORS_RETURN`. The header comment of `generated_thunks.rs` no longer
+claims that the MPI-IO accessors are stubs.
+
 `mpi_native_sys::capability::availability` (A of
 [#10](https://github.com/tensor4all/rsmpi-rt/issues/10) question 2) answers at run time, from the
 carried list, the refusal list and a lookup in the loaded library, whether a full C name can be
@@ -43,7 +53,7 @@ A carried function that the loaded library does not export now raises `Unsupport
 `reason: NotExported` at the call, counted in `stub_hits()`, instead of a plain panic; the miss is
 not cached, so the next call looks up again. `tests/native_not_exported.rs` shows it on every
 `native.yml` leg with a copy of the leg's library in which `ci/hide-symbol.py` hides one `thunk!`
-name (`MPI_Comm_get_name`) and one hand-written name (`MPI_Comm_get_errhandler`), next to a control
+name (`MPI_Comm_get_name`) and one hand-written name (`MPI_Iprobe`), next to a control
 run on the original library. On the libraries of the lanes, the symbol guard still fails CI on a
 missing carried name (the floor). `stub_hits()` keeps its name and counts every reason. `Display`
 says which reason applies. The generated `stubs.rs` changes only in its header comment. The
