@@ -45,15 +45,18 @@ fn from_ptr(p: *mut c_void) -> usize {
     p as usize
 }
 
-fn resolve(lib: &Loaded, name: &str) -> usize {
-    let c = CString::new(name).expect("no NUL in symbol names");
-    match lib.sym(&c) {
-        Some(p) => p as usize,
-        None => panic!(
-            "tenferro-mpi: the MPI library {} does not export {name}",
-            lib.path
-        ),
-    }
+/// The address of `name` in `lib`. A miss raises `UnsupportedMpiCall` with reason
+/// `NotExported` (counted by `stub_hits`). Called inside `OnceLock::get_or_init`, so a miss
+/// leaves the cell empty and the next call looks up again (one `dlsym` per call on that path).
+fn resolve(lib: &Loaded, name: &'static str) -> usize {
+    exported(lib, name).unwrap_or_else(|| crate::not_exported(name))
+}
+
+/// The one lookup of a carried function: its address, or `None` when the loaded library does
+/// not export it (a name that cannot be a C string is not exported either).
+pub(crate) fn exported(lib: &Loaded, name: &str) -> Option<usize> {
+    let c = CString::new(name).ok()?;
+    lib.sym(&c).map(|p| p as usize)
 }
 
 /// `MPI_Status *` as the family's C library expects it: a null neutral pointer is

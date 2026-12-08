@@ -3,7 +3,13 @@
 #
 #   1. the unit tests of `mpi-native-sys` (no MPI library needed),
 #   2. the host-initialized scenario test `tests/native_collectives.rs` under `mpiexec` with 2 and
-#      4 ranks. It must exit 0 on every rank: every scenario `ok` and zero stub hits.
+#      4 ranks. It must exit 0 on every rank: every scenario `ok` and zero stub hits,
+#   3. the symbol guard (ci/check-native-symbols.sh) on the main run's library,
+#   4. the pre-MPI_Init failure reproduction and the `MPI_Abort` scenarios
+#      (`tests/native_abort.rs`),
+#   5. `tests/native_not_exported.rs`: a carried function the library lacks raises
+#      `UnsupportedMpiCall` (`NotExported`), shown on a copy of the library in which
+#      ci/hide-symbol.py hides two carried names, next to a control run on the original.
 #
 # Environment:
 #   MPIEXEC          launcher to use (default: mpiexec)
@@ -194,7 +200,8 @@ echo "launcher: ${MPIEXEC}; MPI_NATIVE_LIB=${MPI_NATIVE_LIB:-<unset>}; RSMPI_NAT
 log=$(mktemp)
 preinit_log=$(mktemp)
 abort_log=$(mktemp)
-trap 'rm -f "${log}" "${preinit_log}" "${abort_log}"; [ -z "${marker_dir:-}" ] || rm -rf "${marker_dir}"' EXIT
+notexp_log=$(mktemp)
+trap 'rm -f "${log}" "${preinit_log}" "${abort_log}" "${notexp_log}"; [ -z "${marker_dir:-}" ] || rm -rf "${marker_dir}"; [ -z "${patched_dir:-}" ] || rm -rf "${patched_dir}"' EXIT
 # The skip decision, made once from the first main run and shared by every later run and stage:
 # no MPI library at all (the scenario binary printed its skip marker, no `MPI library:` record,
 # and no family is expected). The later stages skip on it and never decide on their own, so a
@@ -381,3 +388,56 @@ run_abort_scenarios() {
   echo "native abort scenarios passed (host refused, standalone aborted)"
 }
 run_abort_scenarios
+
+# A carried function the library does not export raises `UnsupportedMpiCall` (`NotExported`)
+# (tests/native_not_exported.rs). No lane's library lacks a carried name (the symbol guard
+# above fails if one does), so the patched run loads a copy of the main run's library in which
+# ci/hide-symbol.py hides one `thunk!` name and one hand-written name; the control run calls the
+# same two functions on the original. Patched and control share every line of the test, so the
+# difference is the hidden names alone, and the record of the patched run must name the copy.
+# The patched log never goes to the symbol guard (it would rightly fail).
+run_not_exported_scenarios() {
+  if [ "${no_mpi_library}" -eq 1 ]; then
+    echo "no MPI library found; skipping the not-exported scenarios"
+    return 0
+  fi
+  ne_fail() {
+    echo "native_not_exported: $1" >&2
+    cat "${notexp_log}" >&2
+    exit 1
+  }
+  hidden="MPI_Comm_get_name MPI_Comm_get_errhandler"
+  ne_binary=$(find_binary native_not_exported)
+  # The library of the main run (the same parse as ci/check-native-symbols.sh).
+  ne_lib=$(sed -n 's/.*MPI library: \(.*\) ([a-z-]*), [0-9]* ranks.*/\1/p' "${log}" | head -n 1)
+  [ -n "${ne_lib}" ] || ne_fail "no library path in the main run's record"
+  patched_dir=$(mktemp -d)
+  ne_copy="${patched_dir}/$(basename "${ne_lib}")"
+  # shellcheck disable=SC2086
+  python3 ci/hide-symbol.py "${ne_lib}" "${ne_copy}" ${hidden} || ne_fail "hide-symbol.py failed"
+
+  echo "--- ${MPIEXEC} -n 2 native_not_exported (patched copy ${ne_copy}, hidden: ${hidden})"
+  rc=0
+  MPI_NATIVE_LIB="${ne_copy}" RSMPI_NATIVE_EXPECT_MISSING="${hidden}" \
+    "${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${ne_binary}" >"${notexp_log}" 2>&1 || rc=$?
+  cat "${notexp_log}"
+  check_record "${notexp_log}" 2 "native_not_exported patched" 0
+  grep -aqF "MPI library: ${ne_copy} (" "${notexp_log}" ||
+    ne_fail "the patched run did not load the copy"
+  [ "${rc}" -eq 0 ] || ne_fail "patched run exited ${rc}, expected 0"
+  for name in ${hidden}; do
+    [ "$(grep -ac ": not_exported: ${name}: raised NotExported twice, counted\$" "${notexp_log}")" -eq 2 ] ||
+      ne_fail "patched run: both ranks must report ${name} raised NotExported twice"
+  done
+
+  echo "--- ${MPIEXEC} -n 2 native_not_exported (control, original library)"
+  rc=0
+  "${TIMEOUT}" 120 "${MPIEXEC}" -n 2 "${ne_binary}" >"${notexp_log}" 2>&1 || rc=$?
+  cat "${notexp_log}"
+  check_record "${notexp_log}" 2 "native_not_exported control" 0
+  [ "${rc}" -eq 0 ] || ne_fail "control run exited ${rc}, expected 0"
+  [ "$(grep -ac ': not_exported: control: MPI_Comm_get_name MPI_Comm_get_errhandler ran$' "${notexp_log}")" -eq 2 ] ||
+    ne_fail "control run: both ranks must report that the two functions ran"
+  echo "native not-exported scenarios passed (patched copy raised, control ran)"
+}
+run_not_exported_scenarios

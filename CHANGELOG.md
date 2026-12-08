@@ -27,8 +27,13 @@ Reads and writes, the shared file pointer, split collectives, nonblocking I/O, `
 reason)` and cannot match the enum exhaustively. `UnsupportedReason` is `Stub` (a generated stub, as
 before), `Refused` or `NotExported`. `MPI_Abort` under a host-owned MPI now raises `Refused` instead
 of `Stub`; `tests/native_abort.rs` checks that under `mpiexec` on every `native.yml` leg.
-`NotExported` is defined but nothing raises it yet: a carried symbol that the loaded library lacks
-still panics with a plain message. `stub_hits()` keeps its name and counts every reason. `Display`
+A carried function that the loaded library does not export now raises `UnsupportedMpiCall` with
+`reason: NotExported` at the call, counted in `stub_hits()`, instead of a plain panic; the miss is
+not cached, so the next call looks up again. `tests/native_not_exported.rs` shows it on every
+`native.yml` leg with a copy of the leg's library in which `ci/hide-symbol.py` hides one `thunk!`
+name (`MPI_Comm_get_name`) and one hand-written name (`MPI_Comm_get_errhandler`), next to a control
+run on the original library. On the libraries of the lanes, the symbol guard still fails CI on a
+missing carried name (the floor). `stub_hits()` keeps its name and counts every reason. `Display`
 says which reason applies. The generated `stubs.rs` changes only in its header comment. The
 crate-private `loader::host_owned()` is now `Loaded::host_owned()`. rsmpi-rt re-exports the payload
 as `mpi::ffi::UnsupportedMpiCall`, so its next release is breaking as well; its own version number
