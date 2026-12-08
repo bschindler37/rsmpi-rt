@@ -66,6 +66,17 @@ There is no load-time check: on a differently configured MPICH an accessor can r
 the library does not have, and the error comes from the MPI call that uses it.
 `Consts::datatype_sizes()` lists the expected size of each carried datatype.
 
+`mpi_native_sys::capability::{CARRIED, STUBS, Backing}` is the generated list of carried and
+stubbed names and what each carried name needs at run time (B of
+[#10](https://github.com/tensor4all/rsmpi-rt/issues/10) question 2). It covers functions,
+`RSMPI_*` accessors and the top-level `pub const` / `pub static` items of every file `lib.rs`
+glob-re-exports (not `pub type` / `struct` / `enum`, nor names that exist only behind
+`consts::`, `loader::` or `detect::`). It is written by `gen/gen_carried.py` (also run by
+`gen_stubs.py`), and a unit test fails when the sources and the list disagree, name by name and
+backing by backing. It says nothing about the loaded library; the run-time query comes later.
+Under `mpi-native-sys-backend` it is reachable as `mpi::ffi::capability` (`mpi::ffi` globs
+`mpi_native_sys::*`); the default `mpi-sys` backend has no such module.
+
 Test harness only, no library change (#17): the `Native backend` workflow runs on two pinned
 images, `ubuntu-24.04` and `ubuntu-26.04`, each with MPICH and Open MPI; the workflow comment is
 the one description of the lanes and versions, and a step fails when apt delivers a version

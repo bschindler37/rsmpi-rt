@@ -15,9 +15,39 @@ per-family sentinel (MPI_IN_PLACE, MPI_BOTTOM, ...). They are passed through as 
 RSMPI_* accessors return the loaded family's own value (the status sentinels are the neutral
 null, which the thunks recognise).
 """
-import pathlib, re, sys
+import pathlib, re, subprocess, sys
 
 here = pathlib.Path(__file__).resolve().parent.parent / "src"
+
+# A generated file that `cargo fmt --check` disagrees with fails CI on the next regeneration,
+# so the generators emit exactly what rustfmt would produce: nightly rustfmt, the workspace
+# config and the doc-comment flag that .github/workflows/lint.yaml passes. Any run of a generator
+# therefore needs `rustup` with a nightly toolchain (docs/codegen.md); without it this raises a
+# CalledProcessError / FileNotFoundError.
+ROOT = here.parent.parent
+
+
+def rustfmt(src):
+    return subprocess.run(
+        ["rustup", "run", "nightly", "rustfmt", "--edition", "2021", "--config-path", str(ROOT),
+         "--config", "format_code_in_doc_comments=true", "--emit", "stdout"],
+        input=src, capture_output=True, text=True, check=True,
+    ).stdout
+
+
+# Hand-written `pub fn`s (of the files src/lib.rs glob-re-exports) that are not a `thunk!`,
+# a literal `resolve(.., "NAME")` or a `constant!`. gen/gen_carried.py fails on any other
+# one, so a new hand-written function is classified on purpose. (Top-level `pub const` /
+# `pub static` items are `Rust` without being listed here.) The drift test in
+# src/capability/mod.rs derives each entry's expected backing from the function bodies.
+# Computed in Rust, no library needed.
+RUST_ONLY = {"MPI_Aint_add", "MPI_Aint_diff", "RSMPI_SUCCESS", "RSMPI_SUCCESS_fn",
+             "RSMPI_STATUS_IGNORE", "RSMPI_STATUS_IGNORE_fn"}
+# Forwards to another carried function.
+VIA = {"RSMPI_Wtime": "MPI_Wtime", "RSMPI_Wtick": "MPI_Wtick"}
+# RSMPI_* accessors of the loaded family's table (pointer sentinels).
+CONSTANT_FNS = {"RSMPI_IN_PLACE", "RSMPI_IN_PLACE_fn", "RSMPI_UNWEIGHTED", "RSMPI_UNWEIGHTED_fn",
+                "RSMPI_WEIGHTS_EMPTY", "RSMPI_WEIGHTS_EMPTY_fn"}
 
 HANDLES = {"MPI_Comm", "MPI_Datatype", "MPI_Errhandler", "MPI_File", "MPI_Group", "MPI_Info",
            "MPI_Message", "MPI_Op", "MPI_Request", "MPI_Win"}

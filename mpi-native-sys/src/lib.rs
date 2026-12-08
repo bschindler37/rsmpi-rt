@@ -21,6 +21,7 @@
 )]
 
 pub mod callback_types;
+pub mod capability;
 pub mod constants;
 pub mod consts;
 pub mod detect;
