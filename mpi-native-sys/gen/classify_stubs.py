@@ -21,7 +21,9 @@ here = pathlib.Path(__file__).resolve().parent.parent / "src"
 
 # A generated file that `cargo fmt --check` disagrees with fails CI on the next regeneration,
 # so the generators emit exactly what rustfmt would produce: nightly rustfmt, the workspace
-# config and the doc-comment flag that .github/workflows/lint.yaml passes.
+# config and the doc-comment flag that .github/workflows/lint.yaml passes. Any run of a generator
+# therefore needs `rustup` with a nightly toolchain (docs/codegen.md); without it this raises a
+# CalledProcessError / FileNotFoundError.
 ROOT = here.parent.parent
 
 
@@ -33,9 +35,11 @@ def rustfmt(src):
     ).stdout
 
 
-# Hand-written `pub fn`s of src/functions.rs and src/constants.rs that are not a `thunk!`,
+# Hand-written `pub fn`s (of the files src/lib.rs glob-re-exports) that are not a `thunk!`,
 # a literal `resolve(.., "NAME")` or a `constant!`. gen/gen_carried.py fails on any other
-# one, so a new hand-written function is classified on purpose.
+# one, so a new hand-written function is classified on purpose. (Top-level `pub const` /
+# `pub static` items are `Rust` without being listed here.) The drift test in
+# src/capability/mod.rs derives each entry's expected backing from the function bodies.
 # Computed in Rust, no library needed.
 RUST_ONLY = {"MPI_Aint_add", "MPI_Aint_diff", "RSMPI_SUCCESS", "RSMPI_SUCCESS_fn",
              "RSMPI_STATUS_IGNORE", "RSMPI_STATUS_IGNORE_fn"}

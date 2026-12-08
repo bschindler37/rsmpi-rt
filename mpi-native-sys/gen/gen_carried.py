@@ -3,15 +3,21 @@
 
 Usage: python3 gen/gen_carried.py <src-dir>
 
-Reads only checked-in sources under <src-dir> (`functions.rs`, `generated_thunks.rs`,
-`constants.rs`, `stubs.rs`), so no `mpi-rt-sys` is needed, and writes
-`<src-dir>/capability/carried.rs`. `gen/gen_stubs.py` calls `generate` at its end, so one
-generator run rewrites every generated file together. Idempotent; the output is rustfmt-clean.
+Reads only checked-in sources under <src-dir> (`lib.rs`, every file it glob-re-exports with
+`pub use <module>::*;`, and `generated_thunks.rs`), so no `mpi-rt-sys` is needed, and writes
+`<src-dir>/capability/carried.rs`. A standalone run also needs `rustup` with a nightly
+toolchain (the output goes through nightly `rustfmt`, see `classify_stubs.rustfmt`).
+`gen/gen_stubs.py` calls `generate` at its end, so one generator run rewrites every generated
+file together. Idempotent; the output is rustfmt-clean.
 
-CARRIED: `thunk!(NAME` and literal `resolve(<id>, "NAME")` are `Symbol("NAME")`; every
-hand-written `pub fn` must be one of those too (`Symbol(self)`) or be listed in `RUST_ONLY`,
-`VIA` or `CONSTANT_FNS` of `gen/classify_stubs.py`, otherwise this fails naming it;
-`constant!(A, B, ..)` gives `Constant` for both names. STUBS: every `crate::stub("NAME")`.
+The file set is the `pub use <module>::*;` lines of `lib.rs`, so a new re-exported file cannot
+be skipped. `stubs.rs` gives STUBS (every `crate::stub("NAME")`); every other file gives CARRIED:
+`thunk!(NAME` and literal `resolve(<id>, "NAME")` are `Symbol("NAME")`; every `pub fn` must be
+one of those too (`Symbol(self)`) or be listed in `RUST_ONLY`, `VIA` or `CONSTANT_FNS` of
+`gen/classify_stubs.py`, otherwise this fails naming it; `constant!(A, B, ..)` gives `Constant`
+for both names; every top-level `pub const` / `pub static` is `Rust`. Not covered: `pub type`,
+`pub struct`, `pub enum`, and names reachable only through a `pub mod` path (`consts::`,
+`loader::`, `detect::`), none of which is a root `ffi` name that needs a library decision.
 """
 import pathlib, re, sys
 
@@ -40,22 +46,29 @@ def die(msg):
     sys.exit(f"gen_carried.py: {msg}")
 
 
+def reexported(src):
+    """The modules `lib.rs` glob-re-exports at the crate root, in order."""
+    return re.findall(r"^pub use (\w+)::\*;", (src / "lib.rs").read_text(), re.M)
+
+
 def collect(src):
-    funcs = (src / "functions.rs").read_text()
-    thunks_rs = (src / "generated_thunks.rs").read_text()
-    consts = (src / "constants.rs").read_text()
+    modules = reexported(src)
+    if "stubs" not in modules:
+        die("lib.rs does not `pub use stubs::*;`")
+    sources = {m: strip_blocks((src / f"{m}.rs").read_text()) for m in modules if m != "stubs"}
+    sources["generated_thunks"] = (src / "generated_thunks.rs").read_text()  # `include!`d by functions.rs
     stubs = (src / "stubs.rs").read_text()
 
     symbols = set()
-    for text in (strip_blocks(funcs), thunks_rs):
+    for text in sources.values():
         symbols |= set(re.findall(r"thunk!\( ?(\w+)", collapse(text)))
-    symbols |= set(re.findall(r'resolve\( ?\w+, "(\w+)"', collapse(strip_blocks(funcs))))
+        symbols |= set(re.findall(r'resolve\( ?\w+, "(\w+)"', collapse(text)))
 
     carried = {n: ("Symbol", n) for n in symbols}
-    pubfn = re.compile(r"pub (?:unsafe )?fn (\w+)")
+    pubfn = re.compile(r"pub (?:const )?(?:unsafe )?fn (\w+)")
     hand = set()
-    for text in (funcs, consts):
-        hand |= set(pubfn.findall(collapse(strip_blocks(text))))
+    for text in sources.values():
+        hand |= set(pubfn.findall(collapse(text)))
     for name in sorted(hand - symbols):
         if name in classify_stubs.RUST_ONLY:
             carried[name] = ("Rust", None)
@@ -74,11 +87,19 @@ def collect(src):
             if name not in hand:
                 die(f"{name} is classified in classify_stubs.py but not a hand-written `pub fn`")
 
-    for a, b in re.findall(r"constant!\( ?(\w+), (\w+),", collapse(strip_blocks(consts))):
-        for n in (a, b):
+    # Top-level items only (rustfmt puts them in column 0), so an associated `pub const` of an
+    # `impl` is not taken for a root name.
+    pubconst = re.compile(r"^pub (?:const|static) (?:mut )?(\w+):", re.M)
+    for text in sources.values():
+        for n in pubconst.findall(text):
             if n in carried:
                 die(f"{n} is carried twice")
-            carried[n] = ("Constant", None)
+            carried[n] = ("Rust", None)
+        for a, b in re.findall(r"constant!\( ?(\w+), (\w+),", collapse(text)):
+            for n in (a, b):
+                if n in carried:
+                    die(f"{n} is carried twice")
+                carried[n] = ("Constant", None)
 
     stub_names = re.findall(r'crate::stub\("(\w+)"\)', stubs)
     if len(stub_names) != len(set(stub_names)):
@@ -93,8 +114,8 @@ def render(carried, stubs):
     lines = [
         "//! The generated carried list; see the parent module.",
         "//!",
-        "//! Generated by `gen/gen_carried.py` from `functions.rs`, `generated_thunks.rs`,",
-        "//! `constants.rs` and `stubs.rs`; do not edit.",
+        "//! Generated by `gen/gen_carried.py` from the files `lib.rs` glob-re-exports and",
+        "//! `generated_thunks.rs`; do not edit.",
         "",
         "use super::Backing;",
         "",
@@ -117,6 +138,9 @@ def generate(src):
     (src / "capability").mkdir(exist_ok=True)
     (src / "capability" / "carried.rs").write_text(render(carried, stubs))
     print(f"{len(carried)} carried, {len(stubs)} stubs", file=sys.stderr)
+    if src.resolve() != (pathlib.Path(__file__).resolve().parent.parent / "src"):
+        print(f"gen_carried.py: wrote {src / 'capability' / 'carried.rs'}; the checked-in "
+              "mpi-native-sys/src/capability/carried.rs was NOT updated", file=sys.stderr)
 
 
 if __name__ == "__main__":
