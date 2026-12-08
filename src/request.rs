@@ -642,7 +642,9 @@ impl<'a, D: ?Sized> RequestCollection<'a, D> {
             // Persistent requests check
             assert!(is_null(self.requests[idx]));
             if let Some(data) = self.data[idx].take() {
-                let status = unsafe { self.statuses[idx].assume_init() };
+                // MPI-4.1 section 3.7.5: the status of the i-th completion is at
+                // `array_of_statuses[i]`, not at the request's own index.
+                let status = unsafe { self.statuses[i].assume_init() };
                 let status = Status::from_raw(status);
                 result.push((idx, status, data));
             }
@@ -720,7 +722,8 @@ impl<'a, D: ?Sized> RequestCollection<'a, D> {
                 .try_into()
                 .expect("could not cast c_int to usize");
             assert!(is_null(self.requests[idx]));
-            let status = unsafe { self.statuses[idx].assume_init() };
+            // As in `wait_some()`: the i-th completion's status is at `array_of_statuses[i]`.
+            let status = unsafe { self.statuses[i].assume_init() };
             if let Some(data) = self.data[idx].take() {
                 result.push((idx, Status::from_raw(status), data));
             }

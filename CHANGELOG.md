@@ -220,6 +220,14 @@ both backends (without the terminating NUL, like `RSMPI_MAX_OBJECT_NAME`): on th
 `mpi_io` scenario sizes its info-key and data-representation buffers with them instead of a fixed
 512 bytes, and labels each of its `MPI_File_set_size` checks.
 
+Fixed: `RequestCollection::wait_some()` and `test_some()` returned the status of the wrong request.
+MPI writes the status of the i-th completion to `array_of_statuses[i]`, but both read
+`statuses[indices[i]]`, so a completion at request index `k` got the status slot `k` (leftover or
+zeroed data unless exactly the first `outcount` requests had completed). The index and the data of each
+completion were already right. The new example `wait_some_statuses` completes the requests out of
+order and checks the status of each completion (default backend; `MPI_Waitsome` and `MPI_Testsome`
+are stubs on the native backend).
+
 ## 0.9.0
 
 **Breaking.** The MPItrampoline/MPIwrapper backend is removed: the `mpi-rt-sys-backend` feature
