@@ -93,7 +93,7 @@ fn main() {
                 );
             }
             assert_eq!(raw_class, panic_class);
-            assert_eq!(raw_class, ffi::MPI_ERR_RANK as i32);
+            assert_eq!(raw_class, ffi::RSMPI_ERR_RANK_fn());
         } else {
             println!(
                 "translate_rank: this MPI library accepts the call; expecting a defined value"
