@@ -122,6 +122,24 @@ symbol, and runs `tests/native_abort.rs` (the `MPI_Abort` refusal under a host, 
 standalone) and `tests/native_not_exported.rs` (a carried name the library lacks raises
 `NotExported`, on a copy of the library with two names hidden by `ci/hide-symbol.py`).
 
+#### Supported libraries
+
+The floor is the set of libraries on the legs of
+[`.github/workflows/native.yml`](.github/workflows/native.yml); the comment above its matrix is the
+one list of images and versions. Lanes for Intel MPI and the MPI 5.0 standard ABI join the floor
+when they exist; what no lane runs yet is tracked in
+[#17](https://github.com/tensor4all/rsmpi-rt/issues/17#issuecomment-7510953438).
+At or above the floor, a carried symbol the library lacks is a bug: `ci/check-native-symbols.sh`
+fails CI. Below the floor (older or vendor builds) support is best effort: a missing function
+raises `UnsupportedMpiCall` with `reason: NotExported`, counted in `stub_hits()` and caught by the
+embedding library like a stub, while a missing data symbol (a handle or constant of the family's
+table) fails the load with a `LoadError`. To ask before calling, use
+`mpi::environment::is_supported(name)` (`true` for every name on `mpi-sys-backend`),
+`mpi_native_sys::capability::availability(name)` for the reason, and
+`mpi_native_sys::capability::{CARRIED, STUBS}` for the lists. The query takes the full C name,
+only attaches to a library already in the process and never loads one (a stub, an unknown name
+and a name computed in Rust, such as `MPI_Aint_add` or `RSMPI_SUCCESS`, answer without one).
+
 #### Intentional refusals
 
 Some names are refused on purpose, not because they are missing. They are real functions in the

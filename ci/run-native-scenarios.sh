@@ -372,6 +372,8 @@ run_abort_scenarios() {
   [ "${rc}" -eq 0 ] || fail "host mode exited ${rc}, expected 0"
   [ "$(grep -ac ': MPI_Abort refused, collectives after it ok$' "${abort_log}")" -eq 2 ] ||
     fail "host mode: both ranks must report the refusal and the later collectives"
+  [ "$(grep -ac ': availability: MPI_Abort Unsupported(Refused) under a host$' "${abort_log}")" -eq 2 ] ||
+    fail "host mode: both ranks must report that the query says MPI_Abort is refused"
 
   # standalone: the call is real. The job must be torn down by the launcher, not by a panic or a
   # crash, and no rank may get past the call. The launcher forwards stdout through pipes and can
@@ -429,6 +431,8 @@ run_not_exported_scenarios() {
     [ "$(grep -ac ": not_exported: ${name}: raised NotExported twice, counted\$" "${notexp_log}")" -eq 2 ] ||
       ne_fail "patched run: both ranks must report ${name} raised NotExported twice"
   done
+  [ "$(grep -ac ': not_exported: availability: patched (both NotExported before and after the calls)$' "${notexp_log}")" -eq 2 ] ||
+    ne_fail "patched run: both ranks must report the query's NotExported answers"
 
   echo "--- ${MPIEXEC} -n 2 native_not_exported (control, original library)"
   rc=0
@@ -438,6 +442,8 @@ run_not_exported_scenarios() {
   [ "${rc}" -eq 0 ] || ne_fail "control run exited ${rc}, expected 0"
   [ "$(grep -ac ': not_exported: control: MPI_Comm_get_name MPI_Comm_get_errhandler ran$' "${notexp_log}")" -eq 2 ] ||
     ne_fail "control run: both ranks must report that the two functions ran"
+  [ "$(grep -ac ': not_exported: availability: control (both Available)$' "${notexp_log}")" -eq 2 ] ||
+    ne_fail "control run: both ranks must report the query's Available answers"
   echo "native not-exported scenarios passed (patched copy raised, control ran)"
 }
 run_not_exported_scenarios

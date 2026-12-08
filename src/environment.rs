@@ -279,6 +279,47 @@ pub fn is_finalized() -> bool {
     unsafe { with_uninitialized(|finalized| ffi::MPI_Finalized(finalized)).1 != 0 }
 }
 
+/// Whether the C function or constant `name` can be called in this process. `name` is the full C
+/// name (`"MPI_Allreduce"`, `"RSMPI_COMM_WORLD"`).
+///
+/// * `mpi-sys-backend`: `true` for every name, unknown names included.
+/// * `mpi-native-sys-backend`: `true` only when
+///   `mpi_native_sys::capability::availability` answers `Available`. It never loads a library, so
+///   it is `false` until one is attached (fail closed), except for a name computed in Rust that
+///   needs none (`MPI_Aint_add`, `RSMPI_SUCCESS`, `STATUS_BYTES`, ...). It is `false` for a stub, a refused call, a
+///   function the library lacks and an unknown name. `availability` tells which of these it is.
+#[cfg(feature = "mpi-native-sys-backend")]
+pub fn is_supported(name: &str) -> bool {
+    use mpi_native_sys::capability::{availability, Availability};
+    matches!(availability(name), Ok(Availability::Available))
+}
+
+/// Whether the C function or constant `name` can be called in this process. `name` is the full C
+/// name (`"MPI_Allreduce"`, `"RSMPI_COMM_WORLD"`).
+///
+/// * `mpi-sys-backend`: `true` for every name, unknown names included.
+/// * `mpi-native-sys-backend`: `true` only when
+///   `mpi_native_sys::capability::availability` answers `Available`. It never loads a library, so
+///   it is `false` until one is attached (fail closed), except for a name computed in Rust that
+///   needs none (`MPI_Aint_add`, `RSMPI_SUCCESS`, `STATUS_BYTES`, ...). It is `false` for a stub, a refused call, a
+///   function the library lacks and an unknown name.
+#[cfg(not(feature = "mpi-native-sys-backend"))]
+pub fn is_supported(_name: &str) -> bool {
+    true
+}
+
+#[cfg(all(test, not(feature = "mpi-native-sys-backend")))]
+mod tests {
+    use super::is_supported;
+
+    /// `mpi-sys-backend` answers `true` for every name, unknown ones too.
+    #[test]
+    fn is_supported_is_true_for_every_name() {
+        assert!(is_supported("MPI_Allreduce"));
+        assert!(is_supported("MPI_Foo"));
+    }
+}
+
 /// Initialize MPI.
 ///
 /// If the MPI library has not been initialized so far, initializes and returns a representation
