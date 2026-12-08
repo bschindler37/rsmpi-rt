@@ -101,6 +101,37 @@ check_record() {
   fi
 }
 
+# The NOT EXERCISED check of one main run, on that run's own log. A scenario that cannot run its
+# check on this library or rank count prints `rank N: <scenario>: NOT EXERCISED: <reason>` and
+# still counts as passed, so without this check a leg could silently stop exercising a check. No
+# leg prints such a line today (the run linked in the PR text), so every one is a failure; a
+# library that legitimately lacks a check must add an explicit allowance here in the same change.
+# The match is the substring `: NOT EXERCISED:` anywhere in a line (`grep -aF`), not anchored on
+# `rank N:`, so a launcher prefix or interleaved output cannot hide it, and every rank's lines are
+# read. Only the two main runs are scanned: the pre-MPI_Init stage runs only `all_gather` and
+# native_abort runs no scenario, and neither has a NOT EXERCISED branch. The log is the file the
+# run's output was redirected to and check_record has just read it, but a missing or unreadable
+# log fails here too (grep status 2) rather than count as "no line".
+# Usage: check_not_exercised <log> <what>
+check_not_exercised() {
+  ne_log=$1
+  ne_what=$2
+  ne_rc=0
+  ne_lines=$(grep -aF ': NOT EXERCISED:' "${ne_log}") || ne_rc=$?
+  case "${ne_rc}" in
+  1) return 0 ;;
+  0)
+    echo "${ne_what}: a scenario did not exercise its check (NOT EXERCISED), which no leg is allowed to do:" >&2
+    printf '%s\n' "${ne_lines}" >&2
+    exit 1
+    ;;
+  *)
+    echo "${ne_what}: could not scan ${ne_log} for NOT EXERCISED lines (grep status ${ne_rc})" >&2
+    exit 1
+    ;;
+  esac
+}
+
 TIMEOUT=$(command -v timeout || command -v gtimeout || true)
 if [ -z "${TIMEOUT}" ]; then
   echo "neither timeout nor gtimeout found" >&2
@@ -144,6 +175,7 @@ for n in 2 4; do
     fi
   fi
   check_record "${log}" "${n}" "native_collectives" 0
+  check_not_exercised "${log}" "native_collectives (-n ${n})"
 done
 echo "native scenarios passed on 2 and 4 ranks"
 

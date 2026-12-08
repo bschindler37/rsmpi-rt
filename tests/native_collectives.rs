@@ -1299,7 +1299,26 @@ fn mpi_io(comm: &SimpleCommunicator) {
         unsafe { ffi::MPI_Info_get_nkeys(info, &mut nkeys) },
         "MPI_Info_get_nkeys",
     );
-    assert!(nkeys >= 0, "Info_get_nkeys {nkeys}");
+    // The standard does not say how many hints a file reports (ROMIO fills in defaults), so
+    // the count is not pinned. What it promises is that keys `0..nkeys` exist: each one named by
+    // `MPI_Info_get_nthkey` must be defined, with a value length, in the same object.
+    for n in 0..nkeys {
+        let mut key = [0 as c_char; 512];
+        check(
+            unsafe { ffi::MPI_Info_get_nthkey(info, n, key.as_mut_ptr()) },
+            "MPI_Info_get_nthkey",
+        );
+        let (mut valuelen, mut defined): (c_int, c_int) = (-1, 0);
+        check(
+            unsafe { ffi::MPI_Info_get_valuelen(info, key.as_ptr(), &mut valuelen, &mut defined) },
+            "MPI_Info_get_valuelen",
+        );
+        assert!(
+            defined != 0 && valuelen >= 0,
+            "hint {n} of {nkeys} ({}) is not defined in its own info object",
+            unsafe { CStr::from_ptr(key.as_ptr()) }.to_string_lossy()
+        );
+    }
     check(
         unsafe { ffi::MPI_File_set_info(fh, info) },
         "MPI_File_set_info",
@@ -1378,7 +1397,10 @@ fn mpi_io(comm: &SimpleCommunicator) {
     assert_eq!(file_seek(fh, -1, end), 22, "SEEK_END in the view");
 
     // 11. `get_view` (two `ho` datatypes): predefined types come back as the same handles, which
-    // need no freeing in either library. The datarep buffer is larger than any library's
+    // need no freeing in either library. A library that returned duplicates of `etype` or
+    // `filetype` would leak them here, because they are not freed; the scenario does not free
+    // them because both CI libraries return the predefined handles (asserted below) and
+    // `get_view` is scoped to predefined types. The datarep buffer is larger than any library's
     // `MPI_MAX_DATAREP_STRING` (Open MPI copies it unbounded).
     let (mut disp, mut etype, mut filetype): (
         ffi::MPI_Offset,
@@ -2761,10 +2783,14 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
     let ranks = comm.size() as i128;
     const BASE: i128 = 1 << 60;
     let rank_sum = ranks * (ranks - 1) / 2;
-    let total = BASE
-        .checked_mul(ranks)
-        .and_then(|t| t.checked_add(rank_sum));
-    if !total.is_some_and(|t| t < 1 << 64) {
+    // The sum of `count` inputs, if it is exact in the mantissa: the one place of the formula,
+    // used by the bound check below and by the every-count loop.
+    let exact_sum = |count: i128| -> Option<i128> {
+        BASE.checked_mul(count)
+            .and_then(|t| t.checked_add(count * (count - 1) / 2))
+            .filter(|&t| t < 1 << 64)
+    };
+    if exact_sum(ranks).is_none() {
         if rank == 0 {
             println!(
                 "rank 0: all_reduce_long_double: NOT EXERCISED: the sum of {ranks} ranks of 2^60 + rank \
@@ -2778,9 +2804,10 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
     // The 10 significant bytes of the sum of `inputs` if the 16 bytes were another 16-byte
     // layout: a pair of `f64` (`MPI_C_DOUBLE_COMPLEX`), an `i128`, or an IEEE binary128 (whose
     // sum is the `i128` sum here: the 6 padding bytes are zero, so every input is a subnormal).
-    // The values below are chosen so that none of them gives the x87 bytes at any rank count
-    // up to the bound; this asserts it, so that the SUM would fail under a swapped accessor of
-    // such a layout, not only under a swapped name.
+    // The values below are chosen so that none of them gives the x87 bytes, so that the SUM
+    // would fail under a swapped accessor of such a layout, not only under a swapped name. The
+    // `assert_ne` loop below asserts it for every rank count from 2 to the bound, in this run:
+    // it is arithmetic on encoded values and needs no launched ranks.
     let other_layouts = |inputs: &[LongDouble]| -> [[u8; 10]; 2] {
         let (mut lo, mut hi, mut int) = (0f64, 0f64, 0u128);
         for v in inputs {
@@ -2800,15 +2827,22 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
 
     // SUM: `2^60 + rank` needs 61 mantissa bits, so a reduction that went through `f64` (53
     // bits) would lose the rank; the sum is not a power of two.
-    let all: Vec<LongDouble> = (0..ranks).map(|r| encode(BASE + r)).collect();
-    let expected = encode(BASE * ranks + rank_sum);
-    for other in other_layouts(&all) {
-        assert_ne!(
-            other,
-            expected.significant(),
-            "long double sum: the inputs do not tell x87 from another 16-byte layout"
-        );
+    let bound = (2..)
+        .take_while(|&n: &i128| exact_sum(n).is_some())
+        .last()
+        .unwrap_or(1);
+    for count in 2..=bound {
+        let inputs: Vec<LongDouble> = (0..count).map(|r| encode(BASE + r)).collect();
+        let x87_sum = encode(exact_sum(count).unwrap_or_default());
+        for other in other_layouts(&inputs) {
+            assert_ne!(
+                other,
+                x87_sum.significant(),
+                "long double sum, {count} ranks: the inputs do not tell x87 from another 16-byte layout"
+            );
+        }
     }
+    let expected = encode(exact_sum(ranks).unwrap_or_default());
     let got = raw_all_reduce(
         comm,
         encode(BASE + rank as i128),
@@ -2821,7 +2855,7 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
     // `-(3 * rank + 1)`.
     let mine = Complex(encode(BASE + rank as i128), encode(-(3 * rank as i128 + 1)));
     let expected = Complex(
-        encode(BASE * ranks + rank_sum),
+        encode(exact_sum(ranks).unwrap_or_default()),
         encode(-(3 * rank_sum + ranks)),
     );
     for (name, datatype) in [
