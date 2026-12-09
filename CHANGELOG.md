@@ -13,7 +13,9 @@ first `outcount` for `MPI_Waitsome`/`MPI_Testsome`), also under `MPI_ERR_IN_STAT
 code or by class; `MPI_ERROR` is copied only under `MPI_ERR_IN_STATUS` (MPI-4.1 section 3.2.5), unlike the
 single-status calls. The new `status_arrays` scenario checks each call element by element, `MPI_ERROR` under
 success and under a truncated receive (which the standard calls erroneous, so that step rests on a
-measurement), and a call over more requests than the inline buffer holds. Still stubs: `MPI_Request_free`,
+measurement, and goes through `MPI_Testall`: an `MPI_Waitall` over a truncated receive stayed in the Open
+MPI of the older CI image in about one run in forty, so no scenario runs the `MPI_ERR_IN_STATUS` path of
+`MPI_Waitall`), and a call over more requests than the inline buffer holds. Still stubs: `MPI_Request_free`,
 `MPI_Cancel` and the persistent requests.
 
 `mpi-native-sys` carries the eight blocking MPI-IO data-access calls: `MPI_File_read`, `_read_all`, `_read_at`,
