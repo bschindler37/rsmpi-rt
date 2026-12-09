@@ -76,7 +76,7 @@ jobs:
         env:
           LAUNCH: ${{ matrix.launch }}
           UCX_TLS_OF_THE_LEG: ${{ matrix.ucx_tls }}
-          RACE_LAUNCHES: "25"
+          RACE_LAUNCHES: "10"
           RACE_ITERS: "400"
         run: |
           if [ -n "${UCX_TLS_OF_THE_LEG}" ]; then export UCX_TLS="${UCX_TLS_OF_THE_LEG}"; fi

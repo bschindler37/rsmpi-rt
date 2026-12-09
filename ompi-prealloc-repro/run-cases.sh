@@ -21,12 +21,13 @@ run_case() { # <label> <n> <args...>
   echo "::group::${label} (-n ${n} $*) rc=${rc}"
   cat "${log}"
   echo "::endgroup::"
-  local fails retries results notes
+  local fails retries results notes ubcast
   fails=$(LC_ALL=C sed -n 's/^FAIL rank \([0-9]*\):.*returned \([0-9-]*\) .*/\1:\2/p' "${log}" | sort | tr '\n' ' ')
   retries=$(LC_ALL=C sed -n 's/^RETRY rank \([0-9]*\):.*returned \([0-9-]*\) (class.*again returned \([0-9-]*\)$/\1:\2->\3/p' "${log}" | sort | tr '\n' ' ')
   results=$(grep -a -c '^RESULT ' "${log}")
   notes=$(grep -a '^NOTE rank' "${log}" | sed 's/.*= //' | sort | uniq -c | tr -s ' ' | tr '\n' ';')
-  local line="OUTCOME ${label}: rc=${rc} results=${results}/${n} fails=[${fails% }] retries=[${retries% }] size_notes=[${notes}]"
+  ubcast=$(LC_ALL=C sed -n 's/^USERBCAST rank \([0-9]*\): .* delivered \([0-9-]*\)$/\1:\2/p' "${log}" | sort | tr '\n' ' ')
+  local line="OUTCOME ${label}: rc=${rc} results=${results}/${n} fails=[${fails% }] retries=[${retries% }] size_notes=[${notes}] user_bcast=[${ubcast% }]"
   echo "${line}"
   summary+=("${line}")
   rm -f "${log}"
@@ -39,6 +40,8 @@ run_case retry-rank2-n4 4 retry 2
 run_case nogrow-all-n4 4 nogrow -1
 run_case selfcomm-all-n4 4 self -1
 run_case delay-rank1-n2 2 delay 1
+run_case userbcast-all-n4 4 userbcast -1
+run_case userbcast-rank2-n4 4 userbcast 2
 
 if [ "${family}" = openmpi ]; then
   romio=$(ompi_info | LC_ALL=C sed -n 's/.*MCA io: \(romio[0-9]*\).*/\1/p' | head -n 1)
@@ -46,6 +49,7 @@ if [ "${family}" = openmpi ]; then
   if [ -n "${romio}" ]; then
     OMPI_MCA_io=${romio} run_case "romio(${romio})-delay-all-n4" 4 delay -1
     OMPI_MCA_io=${romio} run_case "romio(${romio})-delay-rank2-n4" 4 delay 2
+    OMPI_MCA_io=${romio} run_case "romio(${romio})-userbcast-all-n4" 4 userbcast -1
   fi
   # Which io / fs / coll / pml components the delayed case selects.
   vlog=$(mktemp)

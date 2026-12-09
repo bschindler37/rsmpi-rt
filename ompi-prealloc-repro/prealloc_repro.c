@@ -14,6 +14,8 @@
  *   nogrow R   as delay, but the file is grown to 200 with MPI_File_set_size first, so
  *              MPI_File_preallocate(200) does not grow it (negative control).
  *   self   R   as delay, but each rank opens its own file on MPI_COMM_SELF (no shared file).
+ *   userbcast R  as nogrow, then rank 0 broadcasts 4242 with MPI_Bcast on MPI_COMM_WORLD (the
+ *              communicator the file was opened on) and every rank prints what it received.
  *   race   N   no sleep, N iterations; the first failure is reported and aborts the run.
  *
  * Output: one "RESULT" line per rank at the end, or one "FAIL" line per failing rank.
@@ -63,7 +65,8 @@ int main(int argc, char **argv)
     if (strcmp(mode, "race") == 0) {
         iters = argc > 2 ? atoi(argv[2]) : 100;
     } else if (strcmp(mode, "delay") == 0 || strcmp(mode, "retry") == 0 ||
-               strcmp(mode, "nogrow") == 0 || strcmp(mode, "self") == 0) {
+               strcmp(mode, "nogrow") == 0 || strcmp(mode, "self") == 0 ||
+               strcmp(mode, "userbcast") == 0) {
         delay_rank = argc > 2 ? atoi(argv[2]) : -1;
     } else {
         if (rank == 0) {
@@ -91,7 +94,7 @@ int main(int argc, char **argv)
     check(MPI_File_set_errhandler(fh, MPI_ERRORS_RETURN), "MPI_File_set_errhandler");
 
     for (int it = 0; it < iters; it++) {
-        int first = strcmp(mode, "nogrow") == 0 ? 200 : 100;
+        int first = (strcmp(mode, "nogrow") == 0 || strcmp(mode, "userbcast") == 0) ? 200 : 100;
         check(MPI_File_set_size(fh, first), "MPI_File_set_size (first)");
         MPI_Barrier(MPI_COMM_WORLD);
         if (sleeps) {
@@ -104,6 +107,12 @@ int main(int argc, char **argv)
                    (long long)got);
         }
         MPI_Barrier(MPI_COMM_WORLD);
+        if (strcmp(mode, "userbcast") == 0) {
+            int v = rank == 0 ? 4242 : -1;
+            MPI_Bcast(&v, 1, MPI_INT, 0, MPI_COMM_WORLD);
+            printf("USERBCAST rank %d: MPI_Bcast of 4242 from rank 0 delivered %d\n", rank, v);
+            fflush(stdout);
+        }
 
         int rc = MPI_File_set_size(fh, 64);
         if (rc != MPI_SUCCESS) {
