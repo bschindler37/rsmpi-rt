@@ -1719,8 +1719,8 @@ fn status_arrays(comm: &SimpleCommunicator) {
 }
 
 /// `MPI_Status_set_elements`, `_set_elements_x` and `_set_cancelled` (the generated `sr` kind),
-/// on a status that a real `MPI_Recv` filled. MPI-4.1, section "Generalized Requests" (chapter
-/// "External Interfaces"), defines them: after `MPI_Status_set_elements(status, datatype, count)`
+/// on a status that a real `MPI_Recv` filled. MPI-4.1 section 14.3 (Associating Information
+/// with Status) defines them: after `MPI_Status_set_elements(status, datatype, count)`
 /// a call to `MPI_Get_elements` returns `count` (and `MPI_Get_count` a compatible value, which
 /// for the same predefined datatype is `count`); the `_x` form is the same for
 /// `MPI_Get_elements_x`; after `MPI_Status_set_cancelled(status, flag)` `MPI_Test_cancelled`
