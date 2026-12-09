@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries sixteen communicator, topology and group constructors, all generated with their out-handle
+as an `ho` entry of `OUT_HANDLE_KINDS` (the call only writes it; on MPICH the slot is copied back only when the call
+returned 0): `MPI_Comm_split`, `_split_type`, `_create`, `_create_group` and `_dup_with_info`, `MPI_Comm_get_info`,
+`MPI_Cart_create`, `MPI_Cart_sub`, `MPI_Graph_create`, `MPI_Dist_graph_create`, and the group operations
+`MPI_Group_union`, `_intersection`, `_difference`, `_excl`, `_range_incl` and `_range_excl`. The generator accepts the
+`ranges: *mut [c_int; 3]` argument of the two range calls as a plain pointer (the C prototype is `int ranges[][3]`,
+a pointer to `int` triples in all three families); no new `thunk!` kind was added. The new `comm_constructors`
+scenario reaches each of them, and with them the topology queries `MPI_Topo_test`, `MPI_Cartdim_get`, `MPI_Cart_get`,
+`MPI_Cart_rank`, `MPI_Cart_shift`, `MPI_Graphdims_get`, `MPI_Graph_neighbors_count`, `MPI_Graph_neighbors`,
+`MPI_Dist_graph_neighbors_count` and `MPI_Dist_graph_neighbors`. `MPI_Comm_split_type` is checked for membership and
+key order only, not for which ranks share a node, and `MPI_Comm_get_info` for a usable handle, not for the hint that
+was set (an implementation may drop hints). The `handle-out` names that remain stubs, by group: the nonblocking
+collectives and `MPI_Comm_idup`, the persistent requests and the request lifecycle (`MPI_*_init`, `MPI_Start`,
+`MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`, `MPI_Irsend`, `MPI_Imrecv`), the derived datatypes, the windows,
+the intercommunicators and dynamic processes (including `MPI_Comm_remote_group`), `MPI_Op_free`, and
+`MPI_Type_create_f90_*`.
+
 `mpi-native-sys` carries the nonblocking collectives that take plain buffers: the sixteen `MPI_I*` collectives
 (`MPI_Ibarrier`, `_Ibcast`, `_Igather`, `_Igatherv`, `_Iscatter`, `_Iscatterv`, `_Iallgather`, `_Iallgatherv`,
 `_Ialltoall`, `_Ialltoallv`, `_Ireduce`, `_Iallreduce`, `_Ireduce_scatter_block`, `_Ireduce_scatter`, `_Iscan`,

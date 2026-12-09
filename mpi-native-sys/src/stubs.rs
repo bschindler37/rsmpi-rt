@@ -55,25 +55,6 @@ pub unsafe fn MPI_Cancel(request: *mut MPI_Request) -> c_int {
     crate::stub("MPI_Cancel")
 }
 
-pub unsafe fn MPI_Cart_create(
-    comm_old: MPI_Comm,
-    ndims: c_int,
-    dims: *const c_int,
-    periods: *const c_int,
-    reorder: c_int,
-    comm_cart: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Cart_create")
-}
-
-pub unsafe fn MPI_Cart_sub(
-    comm: MPI_Comm,
-    remain_dims: *const c_int,
-    newcomm: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Cart_sub")
-}
-
 pub unsafe fn MPI_Comm_accept(
     port_name: *const c_char,
     info: MPI_Info,
@@ -98,24 +79,11 @@ pub unsafe fn MPI_Comm_connect(
     crate::stub("MPI_Comm_connect")
 }
 
-pub unsafe fn MPI_Comm_create(comm: MPI_Comm, group: MPI_Group, newcomm: *mut MPI_Comm) -> c_int {
-    crate::stub("MPI_Comm_create")
-}
-
 pub unsafe fn MPI_Comm_create_errhandler(
     comm_errhandler_fn: MPI_Comm_errhandler_function,
     errhandler: *mut MPI_Errhandler,
 ) -> c_int {
     crate::stub("MPI_Comm_create_errhandler")
-}
-
-pub unsafe fn MPI_Comm_create_group(
-    comm: MPI_Comm,
-    group: MPI_Group,
-    tag: c_int,
-    newcomm: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Comm_create_group")
 }
 
 pub unsafe fn MPI_Comm_create_keyval(
@@ -131,20 +99,8 @@ pub unsafe fn MPI_Comm_disconnect(comm: *mut MPI_Comm) -> c_int {
     crate::stub("MPI_Comm_disconnect")
 }
 
-pub unsafe fn MPI_Comm_dup_with_info(
-    comm: MPI_Comm,
-    info: MPI_Info,
-    newcomm: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Comm_dup_with_info")
-}
-
 pub unsafe fn MPI_Comm_f2c(comm: MPI_Fint) -> MPI_Comm {
     crate::stub("MPI_Comm_f2c")
-}
-
-pub unsafe fn MPI_Comm_get_info(comm: MPI_Comm, info: *mut MPI_Info) -> c_int {
-    crate::stub("MPI_Comm_get_info")
 }
 
 pub unsafe fn MPI_Comm_join(fd: c_int, intercomm: *mut MPI_Comm) -> c_int {
@@ -180,39 +136,6 @@ pub unsafe fn MPI_Comm_spawn_multiple(
     array_of_errcodes: *mut c_int,
 ) -> c_int {
     crate::stub("MPI_Comm_spawn_multiple")
-}
-
-pub unsafe fn MPI_Comm_split(
-    comm: MPI_Comm,
-    color: c_int,
-    key: c_int,
-    newcomm: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Comm_split")
-}
-
-pub unsafe fn MPI_Comm_split_type(
-    comm: MPI_Comm,
-    split_type: c_int,
-    key: c_int,
-    info: MPI_Info,
-    newcomm: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Comm_split_type")
-}
-
-pub unsafe fn MPI_Dist_graph_create(
-    comm_old: MPI_Comm,
-    n: c_int,
-    sources: *const c_int,
-    degrees: *const c_int,
-    destinations: *const c_int,
-    weights: *const c_int,
-    info: MPI_Info,
-    reorder: c_int,
-    comm_dist_graph: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Dist_graph_create")
 }
 
 pub unsafe fn MPI_Errhandler_c2f(info: MPI_Errhandler) -> MPI_Fint {
@@ -498,17 +421,6 @@ pub unsafe fn MPI_File_write_shared(
     crate::stub("MPI_File_write_shared")
 }
 
-pub unsafe fn MPI_Graph_create(
-    comm_old: MPI_Comm,
-    nnodes: c_int,
-    index: *const c_int,
-    edges: *const c_int,
-    reorder: c_int,
-    comm_graph: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Graph_create")
-}
-
 pub unsafe fn MPI_Grequest_start(
     query_fn: MPI_Grequest_query_function,
     free_fn: MPI_Grequest_free_function,
@@ -523,59 +435,8 @@ pub unsafe fn MPI_Group_c2f(group: MPI_Group) -> MPI_Fint {
     crate::stub("MPI_Group_c2f")
 }
 
-pub unsafe fn MPI_Group_difference(
-    group1: MPI_Group,
-    group2: MPI_Group,
-    newgroup: *mut MPI_Group,
-) -> c_int {
-    crate::stub("MPI_Group_difference")
-}
-
-pub unsafe fn MPI_Group_excl(
-    group: MPI_Group,
-    n: c_int,
-    ranks: *const c_int,
-    newgroup: *mut MPI_Group,
-) -> c_int {
-    crate::stub("MPI_Group_excl")
-}
-
 pub unsafe fn MPI_Group_f2c(group: MPI_Fint) -> MPI_Group {
     crate::stub("MPI_Group_f2c")
-}
-
-pub unsafe fn MPI_Group_intersection(
-    group1: MPI_Group,
-    group2: MPI_Group,
-    newgroup: *mut MPI_Group,
-) -> c_int {
-    crate::stub("MPI_Group_intersection")
-}
-
-pub unsafe fn MPI_Group_range_excl(
-    group: MPI_Group,
-    n: c_int,
-    ranges: *mut [c_int; 3],
-    newgroup: *mut MPI_Group,
-) -> c_int {
-    crate::stub("MPI_Group_range_excl")
-}
-
-pub unsafe fn MPI_Group_range_incl(
-    group: MPI_Group,
-    n: c_int,
-    ranges: *mut [c_int; 3],
-    newgroup: *mut MPI_Group,
-) -> c_int {
-    crate::stub("MPI_Group_range_incl")
-}
-
-pub unsafe fn MPI_Group_union(
-    group1: MPI_Group,
-    group2: MPI_Group,
-    newgroup: *mut MPI_Group,
-) -> c_int {
-    crate::stub("MPI_Group_union")
 }
 
 pub unsafe fn MPI_Ialltoallw(

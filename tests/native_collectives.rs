@@ -116,6 +116,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("all_reduce_maxloc_minloc", all_reduce_maxloc_minloc),
     ("in_place", in_place),
     ("dist_graph_weights", dist_graph_weights),
+    ("comm_constructors", comm_constructors),
     ("error_class_values", error_class_values),
     ("errors_raised", errors_raised),
     ("attribute_keys", attribute_keys),
@@ -4153,6 +4154,587 @@ fn dist_graph_weights(comm: &SimpleCommunicator) {
         "empty neighbour lists"
     );
     free(graph);
+}
+
+/// A group handle made by a raw call, freed on drop. `MPI_GROUP_EMPTY` is not freed: it is the
+/// predefined handle of the empty group (MPI-4.1 section 7.3.1), and an empty result of a set
+/// operation may be that handle (section 7.3.2).
+struct RawGroup(ffi::MPI_Group);
+
+unsafe impl AsRaw for RawGroup {
+    type Raw = ffi::MPI_Group;
+    fn as_raw(&self) -> Self::Raw {
+        self.0
+    }
+}
+
+impl Group for RawGroup {}
+
+impl Drop for RawGroup {
+    fn drop(&mut self) {
+        if self.0 == ffi::RSMPI_GROUP_EMPTY() || self.0 == ffi::RSMPI_GROUP_NULL() {
+            return;
+        }
+        let rc = unsafe { ffi::MPI_Group_free(&mut self.0) };
+        if !thread::panicking() {
+            check(rc, "MPI_Group_free");
+            assert_eq!(self.0, ffi::RSMPI_GROUP_NULL(), "Group_free writes NULL");
+        }
+    }
+}
+
+/// Runs a group constructor whose only out-handle starts as `MPI_GROUP_NULL`, so that a dropped
+/// write-back shows as a null result.
+fn new_group(call: impl FnOnce(*mut ffi::MPI_Group) -> c_int, what: &str) -> RawGroup {
+    let mut group = ffi::RSMPI_GROUP_NULL();
+    check(call(&mut group), what);
+    assert_ne!(group, ffi::RSMPI_GROUP_NULL(), "{what} wrote a group");
+    RawGroup(group)
+}
+
+/// The ranks `MPI_Group_range_incl` and `_excl` select from the triples
+/// `(first, last, stride)` (MPI-4.1 section 7.3.2), in triple order.
+fn expand_ranges(triples: &[[c_int; 3]]) -> Vec<c_int> {
+    let mut ranks = Vec::new();
+    for &[first, last, stride] in triples {
+        assert_ne!(stride, 0, "a range needs a nonzero stride");
+        let mut r = i64::from(first);
+        while (stride > 0 && r <= i64::from(last)) || (stride < 0 && r >= i64::from(last)) {
+            ranks.push(r as c_int);
+            r += i64::from(stride);
+        }
+    }
+    ranks
+}
+
+/// The members of `group` as ranks of `world`, in the group's order.
+fn group_world_ranks(group: &impl Group, world: &impl Group) -> Vec<c_int> {
+    let ids: Vec<c_int> = (0..group.size()).collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    group
+        .translate_ranks(&ids, world)
+        .into_iter()
+        .map(|r| r.expect("a member of the group is in the world group"))
+        .collect()
+}
+
+/// The world ranks of the members of `comm`, listed by its rank order.
+fn comm_world_ranks(comm: &impl Communicator, world_rank: c_int) -> Vec<c_int> {
+    let mut ranks = vec![-1 as c_int; comm.size() as usize];
+    comm.all_gather_into(&world_rank, &mut ranks[..]);
+    ranks
+}
+
+/// The communicator, group and topology constructors, opened on the `OUT_HANDLE_KINDS`
+/// allowlist: `MPI_Comm_split`, `_split_type`, `_create`, `_create_group`, `_dup_with_info`,
+/// `MPI_Comm_get_info`, `MPI_Cart_create`, `MPI_Cart_sub`, `MPI_Graph_create`,
+/// `MPI_Dist_graph_create` and the group set operations `MPI_Group_union`, `_intersection`,
+/// `_difference`, `_excl`, `_range_incl` and `_range_excl`. Section numbers are those of MPI-4.1:
+/// 7.3.2 (group constructors), 7.4.2 (communicator constructors), 7.4.4 (communicator info),
+/// 8.5.1, 8.5.3 and 8.5.4 (topology constructors), 8.5.7 (`MPI_Cart_sub`). The values are chosen
+/// so that a wrong handle, a dropped write-back or a swapped argument changes a result; the
+/// reverse key order and the groups of unequal size only discriminate at `-n 4`.
+fn comm_constructors(comm: &SimpleCommunicator) {
+    use mpi::topology::Color;
+
+    let size = comm.size();
+    let rank = comm.rank();
+    assert!(size >= 2, "the scenario needs at least two ranks");
+    let world = comm.group();
+    let undefined = ffi::RSMPI_UNDEFINED();
+    let null_comm = ffi::RSMPI_COMM_NULL();
+    let evens: Vec<c_int> = (0..size).filter(|r| r % 2 == 0).collect();
+    let odds: Vec<c_int> = (0..size).filter(|r| r % 2 == 1).collect();
+
+    // MPI_Comm_split (7.4.2): colour by parity, keys in reverse order.
+    let colour = rank % 2;
+    let members: Vec<c_int> = if colour == 0 {
+        evens.clone()
+    } else {
+        odds.clone()
+    };
+    let split = comm
+        .split_by_color_with_key(Color::with_value(colour), -rank)
+        .expect("MPI_Comm_split with a defined colour");
+    assert_eq!(split.size() as usize, members.len(), "split size");
+    let larger = members.iter().filter(|&&r| r > rank).count();
+    assert_eq!(split.rank() as usize, larger, "split rank follows the key");
+    let reversed: Vec<c_int> = members.iter().rev().copied().collect();
+    assert_eq!(
+        comm_world_ranks(&split, rank),
+        reversed,
+        "split members in key order"
+    );
+    drop(split);
+    // Colour MPI_UNDEFINED on rank 0 only: it gets MPI_COMM_NULL, the others a communicator
+    // without it.
+    let some = if rank == 0 {
+        Color::undefined()
+    } else {
+        Color::with_value(0)
+    };
+    let split = comm.split_by_color(some);
+    if rank == 0 {
+        assert!(split.is_none(), "MPI_UNDEFINED colour gives MPI_COMM_NULL");
+    } else {
+        let split = split.expect("a defined colour gives a communicator");
+        assert_eq!(split.size(), size - 1, "split without rank 0");
+        assert_eq!(split.rank(), rank - 1, "split without rank 0: rank");
+    }
+
+    // MPI_Comm_split_type (7.4.2): membership and key order only, not the node grouping.
+    let shared = comm.split_shared(-rank);
+    let ranks = comm_world_ranks(&shared, rank);
+    assert!(
+        ranks.windows(2).all(|w| w[0] > w[1]),
+        "split_type members follow the key: {ranks:?}"
+    );
+    assert_eq!(
+        ranks.get(shared.rank() as usize),
+        Some(&rank),
+        "the caller is in its split_type communicator at its rank"
+    );
+    drop(shared);
+    // MPI_UNDEFINED as the type gives MPI_COMM_NULL on every rank. The out-slot starts non-null.
+    let mut none: ffi::MPI_Comm = comm.as_raw();
+    check(
+        unsafe {
+            ffi::MPI_Comm_split_type(
+                comm.as_raw(),
+                undefined,
+                0,
+                ffi::RSMPI_INFO_NULL(),
+                &mut none,
+            )
+        },
+        "MPI_Comm_split_type(MPI_UNDEFINED)",
+    );
+    assert_eq!(none, null_comm, "split_type MPI_UNDEFINED gives COMM_NULL");
+
+    // MPI_Group_range_incl (7.3.2): evens, one triple with stride 2.
+    let even_group = new_group(
+        |g| unsafe {
+            ffi::MPI_Group_range_incl(world.as_raw(), 1, [[0, size - 1, 2]].as_mut_ptr(), g)
+        },
+        "MPI_Group_range_incl",
+    );
+    assert_eq!(group_world_ranks(&even_group, &world), evens, "range_incl");
+
+    // MPI_Comm_create (7.4.2): collective; the evens get a communicator, the odds none.
+    let created = comm.split_by_subgroup_collective(&even_group);
+    if rank % 2 == 0 {
+        let created = created.expect("an even rank is in the group");
+        assert_eq!(created.size() as usize, evens.len(), "create size");
+        assert_eq!(created.rank(), rank / 2, "create rank");
+        assert_eq!(comm_world_ranks(&created, rank), evens, "create members");
+    } else {
+        assert!(created.is_none(), "an odd rank gets MPI_COMM_NULL");
+    }
+
+    // MPI_Group_excl and MPI_Comm_create_group (7.3.2, 7.4.2): only the members call.
+    let odd_group = new_group(
+        |g| unsafe { ffi::MPI_Group_excl(world.as_raw(), evens.len() as c_int, evens.as_ptr(), g) },
+        "MPI_Group_excl",
+    );
+    assert_eq!(group_world_ranks(&odd_group, &world), odds, "excl");
+    if rank % 2 == 1 {
+        let created = comm
+            .split_by_subgroup(&odd_group)
+            .expect("an odd rank is in the group");
+        assert_eq!(created.size() as usize, odds.len(), "create_group size");
+        assert_eq!(created.rank(), rank / 2, "create_group rank");
+        assert_eq!(
+            comm_world_ranks(&created, rank),
+            odds,
+            "create_group members"
+        );
+    }
+    drop(odd_group);
+
+    // The group set operations (7.3.2) on A = evens and B = {0, 1}.
+    let pair = world.include(&[0, 1]);
+    let union = new_group(
+        |g| unsafe { ffi::MPI_Group_union(even_group.as_raw(), pair.as_raw(), g) },
+        "MPI_Group_union",
+    );
+    // All of the first group, then the members of the second group that are not in it.
+    let mut expected = evens.clone();
+    expected.push(1);
+    assert_eq!(group_world_ranks(&union, &world), expected, "union");
+    let intersection = new_group(
+        |g| unsafe { ffi::MPI_Group_intersection(even_group.as_raw(), pair.as_raw(), g) },
+        "MPI_Group_intersection",
+    );
+    assert_eq!(
+        group_world_ranks(&intersection, &world),
+        [0],
+        "intersection"
+    );
+    // At -n 2 the difference is empty (it may be MPI_GROUP_EMPTY).
+    let difference = new_group(
+        |g| unsafe { ffi::MPI_Group_difference(even_group.as_raw(), pair.as_raw(), g) },
+        "MPI_Group_difference",
+    );
+    assert_eq!(
+        group_world_ranks(&difference, &world),
+        evens[1..],
+        "difference"
+    );
+    // range_excl: the odds are removed by one triple; with more than two ranks a second triple
+    // removes rank 0 as well.
+    let mut removed: Vec<[c_int; 3]> = vec![[1, size - 1, 2]];
+    let mut kept = evens.clone();
+    if size > 2 {
+        removed.push([0, 0, 1]);
+        kept.remove(0);
+    }
+    let range_excl = new_group(
+        |g| unsafe {
+            ffi::MPI_Group_range_excl(
+                world.as_raw(),
+                removed.len() as c_int,
+                removed.as_mut_ptr(),
+                g,
+            )
+        },
+        "MPI_Group_range_excl",
+    );
+    assert_eq!(group_world_ranks(&range_excl, &world), kept, "range_excl");
+    let evens_only = new_group(
+        |g| unsafe {
+            ffi::MPI_Group_range_excl(world.as_raw(), 1, [[1, size - 1, 2]].as_mut_ptr(), g)
+        },
+        "MPI_Group_range_excl (one triple)",
+    );
+    let compare = |a: &RawGroup, b: &dyn Group| {
+        let mut relation: c_int = -1;
+        check(
+            unsafe { ffi::MPI_Group_compare(a.as_raw(), b.as_raw(), &mut relation) },
+            "MPI_Group_compare",
+        );
+        relation
+    };
+    assert_eq!(
+        compare(&evens_only, &even_group),
+        ffi::RSMPI_IDENT(),
+        "range_excl of the odds is the evens"
+    );
+    assert_eq!(
+        compare(&evens_only, &pair),
+        ffi::RSMPI_UNEQUAL(),
+        "the evens are not {{0, 1}}"
+    );
+    // range_incl with two triples, in the order given: the odds, then the evens, so a wrong
+    // triple order or a misread stride changes the ranks. A negative stride walks down.
+    let mut triples: Vec<[c_int; 3]> = vec![[1, size - 1, 2], [0, size - 1, 2]];
+    let both = new_group(
+        |g| unsafe {
+            ffi::MPI_Group_range_incl(
+                world.as_raw(),
+                triples.len() as c_int,
+                triples.as_mut_ptr(),
+                g,
+            )
+        },
+        "MPI_Group_range_incl (two triples)",
+    );
+    let mut expected = expand_ranges(&triples);
+    assert_eq!(
+        expected.len() as c_int,
+        size,
+        "the triples cover every rank"
+    );
+    assert_eq!(group_world_ranks(&both, &world), expected, "two triples");
+    let mut down: Vec<[c_int; 3]> = vec![[size - 1, 0, -2]];
+    let descending = new_group(
+        |g| unsafe { ffi::MPI_Group_range_incl(world.as_raw(), 1, down.as_mut_ptr(), g) },
+        "MPI_Group_range_incl (negative stride)",
+    );
+    expected = expand_ranges(&down);
+    assert_eq!(
+        group_world_ranks(&descending, &world),
+        expected,
+        "negative stride"
+    );
+    assert!(
+        !expected.is_empty() && expected[0] == size - 1,
+        "the descending range starts at the last rank"
+    );
+    drop((
+        union,
+        intersection,
+        difference,
+        range_excl,
+        evens_only,
+        both,
+        descending,
+    ));
+    drop((pair, even_group));
+
+    // MPI_Comm_dup_with_info and MPI_Comm_get_info (7.4.2, 7.4.4).
+    let mut info: ffi::MPI_Info = ffi::RSMPI_INFO_NULL();
+    check(
+        unsafe { ffi::MPI_Info_create(&mut info) },
+        "MPI_Info_create",
+    );
+    check(
+        unsafe { ffi::MPI_Info_set(info, c"rsmpi_rt_probe".as_ptr(), c"1".as_ptr()) },
+        "MPI_Info_set",
+    );
+    let mut dup: ffi::MPI_Comm = comm.as_raw();
+    check(
+        unsafe { ffi::MPI_Comm_dup_with_info(comm.as_raw(), info, &mut dup) },
+        "MPI_Comm_dup_with_info",
+    );
+    assert!(
+        dup != null_comm && dup != comm.as_raw(),
+        "the duplicate is a new communicator"
+    );
+    let mut relation: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Comm_compare(comm.as_raw(), dup, &mut relation) },
+        "MPI_Comm_compare",
+    );
+    assert_eq!(relation, ffi::RSMPI_CONGRUENT(), "a duplicate is congruent");
+    let world_name = comm.get_name();
+    check(
+        unsafe { ffi::MPI_Comm_set_name(dup, c"cg-dup".as_ptr()) },
+        "MPI_Comm_set_name",
+    );
+    assert_eq!(comm.get_name(), world_name, "naming the duplicate");
+    let mut buffer = [0 as c_char; ffi::RSMPI_MAX_OBJECT_NAME];
+    let mut length: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Comm_get_name(dup, buffer.as_mut_ptr(), &mut length) },
+        "MPI_Comm_get_name",
+    );
+    assert_eq!(
+        unsafe { CStr::from_ptr(buffer.as_ptr()) }.to_bytes(),
+        b"cg-dup",
+        "the duplicate has the new name"
+    );
+    // An implementation may drop hints it does not know (7.4.4), so only the handle is checked.
+    let mut used: ffi::MPI_Info = ffi::RSMPI_INFO_NULL();
+    check(
+        unsafe { ffi::MPI_Comm_get_info(dup, &mut used) },
+        "MPI_Comm_get_info",
+    );
+    assert_ne!(used, ffi::RSMPI_INFO_NULL(), "Comm_get_info wrote a handle");
+    let mut nkeys: Count = -1;
+    check(
+        unsafe { ffi::MPI_Info_get_nkeys(used, &mut nkeys) },
+        "MPI_Info_get_nkeys on the communicator's info",
+    );
+    assert!(nkeys >= 0, "a key count");
+    for handle in [&mut used, &mut info] {
+        check(unsafe { ffi::MPI_Info_free(handle) }, "MPI_Info_free");
+    }
+    check(unsafe { ffi::MPI_Comm_free(&mut dup) }, "MPI_Comm_free");
+    assert_eq!(dup, null_comm, "Comm_free writes COMM_NULL");
+
+    // MPI_Cart_create (8.5.1) on a periodic by non-periodic grid; reorder = false keeps ranks.
+    let mut dims = [0 as Count; 2];
+    check(
+        unsafe { ffi::MPI_Dims_create(size, 2, dims.as_mut_ptr()) },
+        "MPI_Dims_create",
+    );
+    let cart = comm
+        .create_cartesian_communicator(&dims, &[true, false], false)
+        .expect("every rank is in the grid");
+    let mut topology: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Topo_test(cart.as_raw(), &mut topology) },
+        "MPI_Topo_test",
+    );
+    assert_eq!(topology, ffi::RSMPI_CART(), "a Cartesian communicator");
+    assert_eq!(cart.num_dimensions(), 2, "Cartdim_get");
+    assert_eq!(cart.rank(), rank, "reorder = false keeps the rank");
+    let layout = cart.get_layout();
+    assert_eq!(layout.dims, dims, "Cart_get dims");
+    assert_eq!(layout.periods, [true, false], "Cart_get periods");
+    let (d0, d1) = (i64::from(dims[0]), i64::from(dims[1]));
+    assert_eq!(d0 * d1, i64::from(size), "the grid holds every rank");
+    let coords = [
+        (i64::from(rank) / d1) as Count,
+        (i64::from(rank) % d1) as Count,
+    ];
+    assert_eq!(layout.coords, coords, "Cart_get coords (row-major)");
+    // `coordinates_to_rank` checked is not used: its range check rejects coordinate 0 on a
+    // non-periodic dimension (`> 0` where `>= 0` is meant).
+    assert_eq!(
+        unsafe { cart.coordinates_to_rank_unchecked(&coords) },
+        rank,
+        "Cart_rank"
+    );
+    // Shift along the periodic dimension 0 wraps around; along dimension 1 it ends at the edge.
+    let at = |c0: i64, c1: i64| (c0 * d1 + c1) as c_int;
+    let (c0, c1) = (i64::from(coords[0]), i64::from(coords[1]));
+    assert_eq!(
+        cart.shift(0, 1),
+        (
+            Some(at((c0 + d0 - 1) % d0, c1)),
+            Some(at((c0 + 1) % d0, c1))
+        ),
+        "Cart_shift in the periodic dimension"
+    );
+    // Raw, because the safe `shift` panics for a displacement that leaves a non-periodic
+    // dimension, which is the case checked here: the edge gives MPI_PROC_NULL.
+    let (mut source, mut destination): (c_int, c_int) = (-2, -2);
+    check(
+        unsafe { ffi::MPI_Cart_shift(cart.as_raw(), 1, 1, &mut source, &mut destination) },
+        "MPI_Cart_shift",
+    );
+    let proc_null = ffi::RSMPI_PROC_NULL();
+    assert_eq!(
+        (source, destination),
+        (
+            if c1 > 0 { at(c0, c1 - 1) } else { proc_null },
+            if c1 + 1 < d1 {
+                at(c0, c1 + 1)
+            } else {
+                proc_null
+            }
+        ),
+        "Cart_shift in the non-periodic dimension ends at MPI_PROC_NULL"
+    );
+
+    // MPI_Cart_sub (8.5.7): keep dimension 0; the size is dims[0] and the rank coords[0].
+    let column = cart.subgroup(&[true, false]);
+    assert_eq!(i64::from(column.size()), d0, "Cart_sub size");
+    assert_eq!(i64::from(column.rank()), c0, "Cart_sub rank");
+    let expected: Vec<c_int> = (0..d0).map(|r0| at(r0, c1)).collect();
+    assert_eq!(
+        comm_world_ranks(&column, rank),
+        expected,
+        "Cart_sub members share the kept-out coordinate"
+    );
+    drop(column);
+    drop(cart);
+
+    // MPI_Graph_create (8.5.3): a directed ring, each node with one edge to its successor.
+    let index: Vec<c_int> = (1..=size).collect();
+    let edges: Vec<c_int> = (0..size).map(|i| (i + 1) % size).collect();
+    let next = (rank + 1) % size;
+    let prev = (rank + size - 1) % size;
+    let mut graph: ffi::MPI_Comm = null_comm;
+    check(
+        unsafe {
+            ffi::MPI_Graph_create(
+                comm.as_raw(),
+                size,
+                index.as_ptr(),
+                edges.as_ptr(),
+                0,
+                &mut graph,
+            )
+        },
+        "MPI_Graph_create",
+    );
+    assert_ne!(graph, null_comm, "Graph_create wrote a communicator");
+    let mut topology: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Topo_test(graph, &mut topology) },
+        "MPI_Topo_test",
+    );
+    assert_eq!(topology, ffi::RSMPI_GRAPH(), "a graph communicator");
+    let (mut nnodes, mut nedges): (Count, Count) = (-1, -1);
+    check(
+        unsafe { ffi::MPI_Graphdims_get(graph, &mut nnodes, &mut nedges) },
+        "MPI_Graphdims_get",
+    );
+    assert_eq!((nnodes, nedges), (size, size), "Graphdims_get");
+    let mut graph_rank: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Comm_rank(graph, &mut graph_rank) },
+        "MPI_Comm_rank",
+    );
+    assert_eq!(graph_rank, rank, "reorder = 0 keeps the rank");
+    let mut count: Count = -1;
+    check(
+        unsafe { ffi::MPI_Graph_neighbors_count(graph, rank, &mut count) },
+        "MPI_Graph_neighbors_count",
+    );
+    assert_eq!(count, 1, "one neighbour per node");
+    let mut neighbours = [-1 as c_int];
+    check(
+        unsafe { ffi::MPI_Graph_neighbors(graph, rank, 1, neighbours.as_mut_ptr()) },
+        "MPI_Graph_neighbors",
+    );
+    assert_eq!(neighbours, [next], "the graph neighbour is the successor");
+    check(unsafe { ffi::MPI_Comm_free(&mut graph) }, "MPI_Comm_free");
+    assert_eq!(graph, null_comm, "Comm_free writes COMM_NULL");
+
+    // MPI_Dist_graph_create (8.5.4): each rank gives its own edge to its successor.
+    let mut distributed: ffi::MPI_Comm = null_comm;
+    let (sources, degrees, destinations) = ([rank], [1 as c_int], [next]);
+    check(
+        unsafe {
+            ffi::MPI_Dist_graph_create(
+                comm.as_raw(),
+                1,
+                sources.as_ptr(),
+                degrees.as_ptr(),
+                destinations.as_ptr(),
+                ffi::RSMPI_UNWEIGHTED(),
+                ffi::RSMPI_INFO_NULL(),
+                0,
+                &mut distributed,
+            )
+        },
+        "MPI_Dist_graph_create",
+    );
+    assert_ne!(distributed, null_comm, "Dist_graph_create wrote a handle");
+    let mut topology: c_int = -1;
+    check(
+        unsafe { ffi::MPI_Topo_test(distributed, &mut topology) },
+        "MPI_Topo_test",
+    );
+    assert_eq!(topology, ffi::RSMPI_DIST_GRAPH(), "a distributed graph");
+    let (mut indegree, mut outdegree, mut weighted): (Count, Count, Count) = (-1, -1, -1);
+    check(
+        unsafe {
+            ffi::MPI_Dist_graph_neighbors_count(
+                distributed,
+                &mut indegree,
+                &mut outdegree,
+                &mut weighted,
+            )
+        },
+        "MPI_Dist_graph_neighbors_count",
+    );
+    assert_eq!(
+        (indegree, outdegree, weighted),
+        (1, 1, 0),
+        "one in-edge, one out-edge, unweighted"
+    );
+    let (mut got_source, mut got_destination) = ([-1 as c_int], [-1 as c_int]);
+    check(
+        unsafe {
+            ffi::MPI_Dist_graph_neighbors(
+                distributed,
+                1,
+                got_source.as_mut_ptr(),
+                ffi::RSMPI_UNWEIGHTED(),
+                1,
+                got_destination.as_mut_ptr(),
+                ffi::RSMPI_UNWEIGHTED(),
+            )
+        },
+        "MPI_Dist_graph_neighbors",
+    );
+    assert_eq!(got_source, [prev], "the in-neighbour is the predecessor");
+    assert_eq!(
+        got_destination,
+        [next],
+        "the out-neighbour is the successor"
+    );
+    check(
+        unsafe { ffi::MPI_Comm_free(&mut distributed) },
+        "MPI_Comm_free",
+    );
+    assert_eq!(distributed, null_comm, "Comm_free writes COMM_NULL");
 }
 
 /// Every predefined error class the backend carries, except `MPI_ERR_LASTCODE`.

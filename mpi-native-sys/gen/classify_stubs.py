@@ -76,12 +76,13 @@ REFUSE = {
     "MPI_Handler_function": "removed MPI-1 name",
 }
 
-# The `handle-out` names the generator opens, name by name, together with the test that
-# exercises each (tests/native_collectives.rs, scenarios `out_handles` and `dist_graph_weights`). The signature cannot say
-# whether a `*mut MPI_Xxx` is only written (`ho`) or passed in and written back (`hio`), so each
-# out-pointer parameter is listed with its kind. A name is opened only when every `*mut`
-# single-handle parameter is in this table and every other parameter is mechanical. All other
-# `handle-out` names stay stubs. Add a name here together with its test.
+# The `handle-out` names the generator opens, name by name, together with the test that exercises
+# each (tests/native_collectives.rs: the scenarios `out_handles`, `dist_graph_weights`, `requests`,
+# `mpi_io` and `comm_constructors`). The signature cannot say whether a `*mut MPI_Xxx` is only
+# written (`ho`) or passed in and written back (`hio`), so each out-pointer parameter is listed
+# with its kind. A name is opened only when every `*mut` single-handle parameter is in this table
+# and every other parameter is mechanical. All other `handle-out` names stay stubs. Add a name here
+# together with its test.
 OUT_HANDLE_KINDS = {
     "MPI_Comm_group": {"group": "ho"},
     "MPI_Group_incl": {"newgroup": "ho"},
@@ -91,6 +92,24 @@ OUT_HANDLE_KINDS = {
     "MPI_Info_free": {"info": "hio"},
     # Scenario `dist_graph_weights`: the graph is freed with MPI_Comm_free (a `hio` thunk in functions.rs).
     "MPI_Dist_graph_create_adjacent": {"comm_dist_graph": "ho"},
+    # Scenario `comm_constructors`: communicator, topology and group constructors. Each only writes
+    # its new handle and never reads the old one (MPI-4.1 sections 7.3.2, 7.4.2 and 8.5).
+    "MPI_Comm_split": {"newcomm": "ho"},
+    "MPI_Comm_split_type": {"newcomm": "ho"},
+    "MPI_Comm_create": {"newcomm": "ho"},
+    "MPI_Comm_create_group": {"newcomm": "ho"},
+    "MPI_Comm_dup_with_info": {"newcomm": "ho"},
+    "MPI_Comm_get_info": {"info": "ho"},
+    "MPI_Cart_create": {"comm_cart": "ho"},
+    "MPI_Cart_sub": {"newcomm": "ho"},
+    "MPI_Graph_create": {"comm_graph": "ho"},
+    "MPI_Dist_graph_create": {"comm_dist_graph": "ho"},
+    "MPI_Group_union": {"newgroup": "ho"},
+    "MPI_Group_intersection": {"newgroup": "ho"},
+    "MPI_Group_difference": {"newgroup": "ho"},
+    "MPI_Group_excl": {"newgroup": "ho"},
+    "MPI_Group_range_incl": {"newgroup": "ho"},
+    "MPI_Group_range_excl": {"newgroup": "ho"},
     "MPI_Type_match_size": {"datatype": "ho"},
     # Scenario `status_out`: the matched message is only written; the status is `MPI_Mprobe`'s
     # entry in `STATUS_OUT`. `MPI_Mrecv` (message passed in and written back) stays hand-written.
@@ -378,6 +397,10 @@ def mechanical_thunk(name, argstr, ret):
             parts.append(f"s {n}")
         elif t == "*mut MPI_Status" and name in STATUS_RAW:
             parts.append(f"sr {n}")
+        elif t == "*mut [c_int; 3]":
+            # `int ranges[][3]` of the Group_range_* calls: a pointer to `int` triples in every
+            # family, passed through like a plain pointer.
+            parts.append(f"v {n}: {t}")
         elif re.fullmatch(r"(\*(mut|const) )*(c_void|c_int|c_char|c_double|MPI_Aint|MPI_Count|MPI_Offset)|c_int|c_double|MPI_Aint|MPI_Count|MPI_Offset", t):
             parts.append(f"v {n}: {t}")
         else:
