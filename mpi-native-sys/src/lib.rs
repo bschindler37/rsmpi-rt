@@ -195,10 +195,10 @@ mod tests {
             "Iallgather" => MPI_Iallgather(
                 std::ptr::null(), 0, 0, std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut(),
             ),
-            // Neighbours of `MPI_Iprobe`: `MPI_Probe` is deferred, not carried.
-            "Probe" => MPI_Probe(0, 0, 0, std::ptr::null_mut()),
-            "Improbe" => MPI_Improbe(
-                0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            // Calls that write an `MPI_Status` for a request: deferred, not carried.
+            "Wait" => MPI_Wait(std::ptr::null_mut(), std::ptr::null_mut()),
+            "Test" => MPI_Test(
+                std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
             ),
             // Neighbours of `MPI_Alltoallv`.
             "Alltoallw" => MPI_Alltoallw(

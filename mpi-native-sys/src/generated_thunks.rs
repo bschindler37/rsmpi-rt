@@ -118,6 +118,7 @@ thunk!(MPI_Pack(v inbuf: *const c_void, v incount: c_int, h datatype, v outbuf: 
 thunk!(MPI_Pack_external(v datarep: *const c_char, v inbuf: *const c_void, v incount: c_int, h datatype, v outbuf: *mut c_void, v outsize: MPI_Aint, v position: *mut MPI_Aint) -> c_int);
 thunk!(MPI_Pack_external_size(v datarep: *const c_char, v incount: c_int, h datatype, v size: *mut MPI_Aint) -> c_int);
 thunk!(MPI_Pack_size(v incount: c_int, h datatype, h comm, v size: *mut c_int) -> c_int);
+thunk!(MPI_Probe(v source: c_int, v tag: c_int, h comm, s status) -> c_int);
 thunk!(MPI_Publish_name(v service_name: *const c_char, h info, v port_name: *const c_char) -> c_int);
 thunk!(MPI_Put(v origin_addr: *const c_void, v origin_count: c_int, h origin_datatype, v target_rank: c_int, v target_disp: MPI_Aint, v target_count: c_int, h target_datatype, h win) -> c_int);
 thunk!(MPI_Reduce(v sendbuf: *const c_void, v recvbuf: *mut c_void, v count: c_int, h datatype, h op, v root: c_int, h comm) -> c_int);
@@ -128,6 +129,8 @@ thunk!(MPI_Rsend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int
 thunk!(MPI_Scan(v sendbuf: *const c_void, v recvbuf: *mut c_void, v count: c_int, h datatype, h op, h comm) -> c_int);
 thunk!(MPI_Scatter(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, v root: c_int, h comm) -> c_int);
 thunk!(MPI_Scatterv(v sendbuf: *const c_void, v sendcounts: *const c_int, v displs: *const c_int, h sendtype, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, v root: c_int, h comm) -> c_int);
+thunk!(MPI_Sendrecv(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v dest: c_int, v sendtag: c_int, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, v source: c_int, v recvtag: c_int, h comm, s status) -> c_int);
+thunk!(MPI_Sendrecv_replace(v buf: *mut c_void, v count: c_int, h datatype, v dest: c_int, v sendtag: c_int, v source: c_int, v recvtag: c_int, h comm, s status) -> c_int);
 thunk!(MPI_Ssend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int, v tag: c_int, h comm) -> c_int);
 thunk!(MPI_Test_cancelled(cs status, v flag: *mut c_int) -> c_int);
 thunk!(MPI_Topo_test(h comm, v status: *mut c_int) -> c_int);

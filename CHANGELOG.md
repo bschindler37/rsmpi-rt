@@ -32,6 +32,19 @@ on `mpi-sys-backend`; native: `Available` only, `false` before a library is atta
 needs none). The README
 states the supported floor ("Supported libraries").
 
+`mpi-native-sys` carries four calls that write an `MPI_Status` and need no request: `MPI_Probe`,
+`MPI_Improbe`, `MPI_Sendrecv` and `MPI_Sendrecv_replace`. The `s` kind of `thunk!` now reads the
+status back into the neutral `MPI_Status` after the call (before, it existed and nothing used it), in
+the MPICH arm and in the pointer arm, only when the call returned 0; `MPI_Improbe` is hand-written
+and, like `MPI_Iprobe`, reads the status and sets the `MPI_Message` only when a message was matched.
+The generator opens a `*mut MPI_Status` name only from an allowlist (`STATUS_OUT` in
+`gen/classify_stubs.py`), and the new `status_out` scenario exercises all four, with
+`RSMPI_STATUS_IGNORE` and the null process. Still stubs: the calls that complete a single request
+(`MPI_Wait`, `MPI_Test`, `MPI_Request_get_status`) wait for the nonblocking sends and receives; the
+status-array calls (`MPI_Waitall` and the others) wait for a per-family array layout; the MPI-IO
+reads and writes wait for a test of their own; `MPI_Status_set_*` must not read back the fields; and the
+Fortran conversions `MPI_Status_c2f` and `MPI_Status_f2c` go with the other `MPI_Fint` names.
+
 The arithmetic and bit-op reduction scenario (`all_reduce_arithmetic_and_bit_ops`) now uses inputs
 whose results differ, do not overflow and are exact at every rank count from 2 (it failed at 3 ranks
 and overflowed at 16).

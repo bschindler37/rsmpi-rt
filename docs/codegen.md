@@ -13,7 +13,7 @@ so they cannot drift apart:
 | `mpi-native-sys/src/capability/carried.rs` | `mpi_native_sys::capability::{CARRIED, STUBS}`: every carried name with what it needs at run time (`Backing`), and every stub name; written by `gen/gen_carried.py`, which `gen_stubs.py` calls last and which can also run alone (`python3 mpi-native-sys/gen/gen_carried.py mpi-native-sys/src`, reading only checked-in sources, and needing a nightly `rustup` toolchain like the other generator; it reads every file `lib.rs` glob-re-exports, so a new re-exported file is not skipped, and also lists top-level `pub const` / `pub static` items as `Rust`). A new hand-written `pub fn` must be classified in `gen/classify_stubs.py` (`RUST_ONLY`, `VIA`, `CONSTANT_FNS`) or the generator fails; a unit test (`cargo test -p mpi-native-sys capability`) fails when the sources and the list disagree |
 
 A name is generated when every argument maps to an existing `thunk!` kind: handles by value,
-`*const MPI_Status`, scalars and plain pointers (including `MPI_Aint`, `MPI_Count` and
+`*const MPI_Status` (`cs`, read only), scalars and plain pointers (including `MPI_Aint`, `MPI_Count` and
 `MPI_Offset`, which are signed 64-bit in the default LP64 builds of MPICH and Open MPI and in
 the MPI 5.0 standard ABI; a custom MPICH build can change `MPI_Aint` through `configure`).
 Single-handle out-pointers use the `ho` (only written) and `hio` (passed in and written back)
@@ -28,8 +28,16 @@ its own kinds: `f` (by value) and `fp` (`MPI_File *`, written by `MPI_File_open`
 (`CARRIED_FILE` plus the `MPI_File_*` keys of `OUT_HANDLE_KINDS`) of `gen/classify_stubs.py`, and
 is added there together with a test. Every other MPI-IO name stays a stub with its own reason in
 `coverage.md` (`MPI_Status` out, shared file pointer, split collective, nonblocking, ...).
-Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers,
-single-handle out-pointers that are not in that table, `MPI_Fint` or an `MPI_File` that is not in
+A `*mut MPI_Status` argument is the `s` kind, which reads the status back into the neutral one
+(`read_status`, only when the call returned 0; after a single-completion call `MPI_ERROR` is undefined,
+MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of
+`gen/classify_stubs.py` (`MPI_Probe`, `MPI_Sendrecv`, `MPI_Sendrecv_replace`), each listed with the
+scenario that tests it; a name is added there together with its test. `MPI_Improbe` is hand-written,
+because its read-back and its `MPI_Message` out-handle depend on `flag`. Every other `MPI_Status` name
+(single requests, status arrays, MPI-IO reads and writes, `MPI_Status_set_*`, the Fortran conversions)
+stays a stub with the reason in `coverage.md`.
+Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers that are not in
+`STATUS_OUT`, single-handle out-pointers that are not in the `OUT_HANDLE_KINDS` table, `MPI_Fint` or an `MPI_File` that is not in
 `FILE_NAMES`, or are `MPIX_*` extensions (a missing
 symbol must stay a typed stub). Integer constants (`MPI_PROC_NULL`, `MPI_ERR_*`, `MPI_MODE_*`,
 `MPI_COMBINER_*`, ...) pass through untranslated, because the `RSMPI_*` accessors already return

@@ -820,17 +820,6 @@ pub unsafe fn MPI_Igatherv(
     crate::stub("MPI_Igatherv")
 }
 
-pub unsafe fn MPI_Improbe(
-    source: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    flag: *mut c_int,
-    message: *mut MPI_Message,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Improbe")
-}
-
 pub unsafe fn MPI_Imrecv(
     buf: *mut c_void,
     count: c_int,
@@ -1106,15 +1095,6 @@ pub unsafe fn MPI_Op_free(op: *mut MPI_Op) -> c_int {
     crate::stub("MPI_Op_free")
 }
 
-pub unsafe fn MPI_Probe(
-    source: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Probe")
-}
-
 pub unsafe fn MPI_Raccumulate(
     origin_addr: *const c_void,
     origin_count: c_int,
@@ -1240,37 +1220,6 @@ pub unsafe fn MPI_Send_init(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_Send_init")
-}
-
-pub unsafe fn MPI_Sendrecv(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    dest: c_int,
-    sendtag: c_int,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    source: c_int,
-    recvtag: c_int,
-    comm: MPI_Comm,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Sendrecv")
-}
-
-pub unsafe fn MPI_Sendrecv_replace(
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    sendtag: c_int,
-    source: c_int,
-    recvtag: c_int,
-    comm: MPI_Comm,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Sendrecv_replace")
 }
 
 pub unsafe fn MPI_Ssend_init(
