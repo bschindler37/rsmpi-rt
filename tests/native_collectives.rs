@@ -2825,6 +2825,10 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // datatype entries and of predefined elements accessed can be extracted with
     // `MPI_GET_COUNT` and `MPI_GET_ELEMENTS`).
     assert!(size <= 100, "mpi_io: at most 100 ranks (the value layout)");
+    // `value` stays injective up to 100 ranks: `j < K = 5` is below the rank radix 1000, so two
+    // values with the same `j` differ by `100_000 * dc + 1000 * dr`, which is zero only for
+    // `dr = -100 * dc`. At exactly 100 ranks the largest rank term (`1000 * 100`) reaches one call
+    // block (`100_000`), yet `|dr| <= 99` rules that out; a 101st rank would collide.
     check(
         unsafe {
             ffi::MPI_File_set_view(
