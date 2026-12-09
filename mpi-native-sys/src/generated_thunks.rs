@@ -119,6 +119,7 @@ thunk!(MPI_Irecv(v buf: *mut c_void, v count: c_int, h datatype, v source: c_int
 thunk!(MPI_Isend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int, v tag: c_int, h comm, ho request) -> c_int);
 thunk!(MPI_Issend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int, v tag: c_int, h comm, ho request) -> c_int);
 thunk!(MPI_Lookup_name(v service_name: *const c_char, h info, v port_name: *mut c_char) -> c_int);
+thunk!(MPI_Mprobe(v source: c_int, v tag: c_int, h comm, ho message, s status) -> c_int);
 thunk!(MPI_Neighbor_allgather(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, h comm) -> c_int);
 thunk!(MPI_Neighbor_allgatherv(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v recvbuf: *mut c_void, v recvcounts: *const c_int, v displs: *const c_int, h recvtype, h comm) -> c_int);
 thunk!(MPI_Neighbor_alltoall(v sendbuf: *const c_void, v sendcount: c_int, h senddtype, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, h comm) -> c_int);
@@ -132,6 +133,7 @@ thunk!(MPI_Pack_size(v incount: c_int, h datatype, h comm, v size: *mut c_int) -
 thunk!(MPI_Probe(v source: c_int, v tag: c_int, h comm, s status) -> c_int);
 thunk!(MPI_Publish_name(v service_name: *const c_char, h info, v port_name: *const c_char) -> c_int);
 thunk!(MPI_Put(v origin_addr: *const c_void, v origin_count: c_int, h origin_datatype, v target_rank: c_int, v target_disp: MPI_Aint, v target_count: c_int, h target_datatype, h win) -> c_int);
+thunk!(MPI_Recv(v buf: *mut c_void, v count: c_int, h datatype, v source: c_int, v tag: c_int, h comm, s status) -> c_int);
 thunk!(MPI_Reduce(v sendbuf: *const c_void, v recvbuf: *mut c_void, v count: c_int, h datatype, h op, v root: c_int, h comm) -> c_int);
 thunk!(MPI_Reduce_local(v inbuf: *const c_void, v inoutbuf: *mut c_void, v count: c_int, h datatype, h op) -> c_int);
 thunk!(MPI_Reduce_scatter(v sendbuf: *const c_void, v recvbuf: *mut c_void, v recvcounts: *const c_int, h datatype, h op, h comm) -> c_int);

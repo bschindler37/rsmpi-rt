@@ -676,8 +676,9 @@ fn preset_status() -> ffi::MPI_Status {
     status
 }
 
-/// The status-out calls without a request: `MPI_Sendrecv`, `MPI_Sendrecv_replace`, `MPI_Probe`
-/// (the generated `s` kind) and `MPI_Improbe` (hand-written). Rank `r` sends step `k` to
+/// The status-out calls without a request: `MPI_Sendrecv`, `MPI_Sendrecv_replace`, `MPI_Probe`,
+/// `MPI_Recv` and `MPI_Mprobe` (the generated `s` kind) and `MPI_Improbe` and `MPI_Mrecv`
+/// (hand-written). Rank `r` sends step `k` to
 /// `next` with the tag `1000 + 10 * r + k` and `k + 1` values, so the source, the tag and the
 /// count of every message differ, and a swapped offset or a wrong field changes the result.
 /// The ring is the only traffic, so non-overtaking keeps the steps in order at every rank.
@@ -949,6 +950,184 @@ fn status_out(comm: &SimpleCommunicator) {
     assert_eq!(status.MPI_TAG, any_tag, "null process tag");
     assert_eq!(count_of(&status), 0, "null process count");
     assert_eq!(recv, -1, "null process receives nothing");
+    comm.barrier();
+
+    // MPI_Recv, step 9: ANY_SOURCE and ANY_TAG with a pre-set status. The library fills the
+    // fields, and the count read from the same status is the number of values sent. (The safe
+    // `receive_vec` goes through `MPI_Mprobe` and `MPI_Mrecv`, so nothing above reaches `MPI_Recv`.)
+    chain(9, &mut || {
+        let mut got = [0i32; 10];
+        let mut status = preset_status();
+        let rc = unsafe {
+            ffi::MPI_Recv(
+                got.as_mut_ptr() as *mut c_void,
+                10,
+                int.as_raw(),
+                any_source,
+                any_tag,
+                comm.as_raw(),
+                &mut status,
+            )
+        };
+        check(rc, "MPI_Recv");
+        assert_eq!(status.MPI_SOURCE, prev, "raw Recv source");
+        assert_eq!(status.MPI_TAG, tag(prev, 9), "raw Recv tag");
+        assert_eq!(count_of(&status), 10, "raw Recv count");
+        assert_eq!(got.to_vec(), payload(prev, 9), "raw Recv payload");
+    });
+    comm.barrier();
+
+    // MPI_Mprobe then MPI_Mrecv, step 10, with a pre-set status and message. The probe writes the
+    // message and the status; the receive reads the same message and leaves MESSAGE_NULL.
+    chain(10, &mut || {
+        let mut message: ffi::MPI_Message = MARKER;
+        let mut status = preset_status();
+        let rc = unsafe {
+            ffi::MPI_Mprobe(
+                any_source,
+                tag(prev, 10),
+                comm.as_raw(),
+                &mut message,
+                &mut status,
+            )
+        };
+        check(rc, "MPI_Mprobe");
+        assert_eq!(status.MPI_SOURCE, prev, "raw Mprobe source");
+        assert_eq!(status.MPI_TAG, tag(prev, 10), "raw Mprobe tag");
+        assert_eq!(count_of(&status), 11, "raw Mprobe count");
+        assert_ne!(message, MARKER, "Mprobe wrote the message");
+        assert_ne!(
+            message,
+            ffi::RSMPI_MESSAGE_NULL(),
+            "Mprobe matched a message"
+        );
+        let mut got = [0i32; 11];
+        let mut recv_status = preset_status();
+        let rc = unsafe {
+            ffi::MPI_Mrecv(
+                got.as_mut_ptr() as *mut c_void,
+                11,
+                int.as_raw(),
+                &mut message,
+                &mut recv_status,
+            )
+        };
+        check(rc, "MPI_Mrecv after MPI_Mprobe");
+        assert_eq!(got.to_vec(), payload(prev, 10), "Mprobe+Mrecv payload");
+        assert_eq!(recv_status.MPI_SOURCE, prev, "raw Mrecv source");
+        assert_eq!(recv_status.MPI_TAG, tag(prev, 10), "raw Mrecv tag");
+        assert_eq!(count_of(&recv_status), 11, "raw Mrecv count");
+        assert_eq!(
+            message,
+            ffi::RSMPI_MESSAGE_NULL(),
+            "Mrecv leaves MESSAGE_NULL"
+        );
+    });
+    comm.barrier();
+
+    // RSMPI_STATUS_IGNORE: MPI_Mprobe, MPI_Mrecv (step 11) and MPI_Recv (step 12) succeed and the
+    // data arrives.
+    chain(11, &mut || {
+        let mut message: ffi::MPI_Message = MARKER;
+        let rc = unsafe {
+            ffi::MPI_Mprobe(
+                any_source,
+                tag(prev, 11),
+                comm.as_raw(),
+                &mut message,
+                ffi::RSMPI_STATUS_IGNORE(),
+            )
+        };
+        check(rc, "MPI_Mprobe with STATUS_IGNORE");
+        assert_ne!(
+            message, MARKER,
+            "Mprobe with STATUS_IGNORE wrote the message"
+        );
+        let mut got = [0i32; 12];
+        let rc = unsafe {
+            ffi::MPI_Mrecv(
+                got.as_mut_ptr() as *mut c_void,
+                12,
+                int.as_raw(),
+                &mut message,
+                ffi::RSMPI_STATUS_IGNORE(),
+            )
+        };
+        check(rc, "MPI_Mrecv with STATUS_IGNORE");
+        assert_eq!(
+            got.to_vec(),
+            payload(prev, 11),
+            "Mrecv with STATUS_IGNORE payload"
+        );
+        assert_eq!(
+            message,
+            ffi::RSMPI_MESSAGE_NULL(),
+            "Mrecv with STATUS_IGNORE leaves MESSAGE_NULL"
+        );
+    });
+    comm.barrier();
+    chain(12, &mut || {
+        let mut got = [0i32; 13];
+        let rc = unsafe {
+            ffi::MPI_Recv(
+                got.as_mut_ptr() as *mut c_void,
+                13,
+                int.as_raw(),
+                prev,
+                tag(prev, 12),
+                comm.as_raw(),
+                ffi::RSMPI_STATUS_IGNORE(),
+            )
+        };
+        check(rc, "MPI_Recv with STATUS_IGNORE");
+        assert_eq!(
+            got.to_vec(),
+            payload(prev, 12),
+            "Recv with STATUS_IGNORE payload"
+        );
+    });
+    comm.barrier();
+
+    // The null process on the receive side (MPI-4.1 section 3.10): MPI_Recv returns at once with
+    // an empty status, and MPI_Mprobe returns MPI_MESSAGE_NO_PROC and an empty status.
+    let mut recv = -1i32;
+    let mut status = preset_status();
+    let rc = unsafe {
+        ffi::MPI_Recv(
+            &mut recv as *mut i32 as *mut c_void,
+            1,
+            int.as_raw(),
+            proc_null,
+            tag(prev, 13),
+            comm.as_raw(),
+            &mut status,
+        )
+    };
+    check(rc, "MPI_Recv from the null process");
+    assert_eq!(status.MPI_SOURCE, proc_null, "Recv null process source");
+    assert_eq!(status.MPI_TAG, any_tag, "Recv null process tag");
+    assert_eq!(count_of(&status), 0, "Recv null process count");
+    assert_eq!(recv, -1, "Recv from the null process receives nothing");
+    let mut message: ffi::MPI_Message = MARKER;
+    let mut status = preset_status();
+    let rc = unsafe {
+        ffi::MPI_Mprobe(
+            proc_null,
+            tag(prev, 13),
+            comm.as_raw(),
+            &mut message,
+            &mut status,
+        )
+    };
+    check(rc, "MPI_Mprobe of the null process");
+    assert_eq!(
+        message,
+        ffi::RSMPI_MESSAGE_NO_PROC(),
+        "Mprobe null process message"
+    );
+    assert_eq!(status.MPI_SOURCE, proc_null, "Mprobe null process source");
+    assert_eq!(status.MPI_TAG, any_tag, "Mprobe null process tag");
+    assert_eq!(count_of(&status), 0, "Mprobe null process count");
 }
 
 /// Single requests: `MPI_Isend`, `MPI_Irecv`, `MPI_Issend` (generated), `MPI_Wait`, `MPI_Test` and
