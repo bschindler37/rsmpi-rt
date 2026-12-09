@@ -705,7 +705,8 @@ pub unsafe fn MPI_Request_get_status(
 ///
 /// `MPI_Waitany` and `MPI_Testsome` sit in polling loops, so a heap allocation per call is the one
 /// real cost of the backend; the request narrowing (MPICH, `c_int`) and the status copy-in and
-/// copy-out (one 32-byte slot per status) both use this one helper, and nothing else allocates on the call path. The elements start uninitialised.
+/// copy-out (one 32-byte slot per status) both use this one helper, and nothing else allocates on
+/// the call path. The elements start uninitialised.
 pub(crate) struct Scratch<T: Copy, const N: usize> {
     inline: [MaybeUninit<T>; N],
     heap: Vec<MaybeUninit<T>>,

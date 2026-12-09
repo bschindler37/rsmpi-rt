@@ -36,9 +36,9 @@ MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of 
 `_write_at_all`), each listed with the scenario that tests it; a name is added there together with its test.
 The eight MPI-IO names are also `FILE_NAMES`, which takes the `MPI_File_*` keys of `STATUS_OUT` as it takes
 those of `OUT_HANDLE_KINDS`, so one table carries them. `MPI_Improbe` is hand-written, because its read-back
-and its `MPI_Message` out-handle depend on `flag`. Every other `MPI_Status` name (status arrays, the MPI-IO
-split-collective `_end` and nonblocking calls, `MPI_Status_set_*`, the Fortran conversions) stays a stub
-with the reason in `coverage.md`.
+and its `MPI_Message` out-handle depend on `flag`. Every other `MPI_Status` name (the MPI-IO split-collective
+`_end` and nonblocking calls, `MPI_Status_set_*`, the Fortran conversions) stays a stub with the reason in
+`coverage.md`; the status arrays are hand-written (below).
 The request calls are carried one by one (scenario `requests`): `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` are
 generated, with `request` as an `ho` entry of `OUT_HANDLE_KINDS` (it is the only out-handle, and it exists only
 when the call succeeded). `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` are hand-written, because the
