@@ -61,7 +61,10 @@ pub struct Consts {
     /// `MPI_FILE_NULL`. `MPI_File` is a pointer in every family: MPICH and the standard ABI use a
     /// literal (0 and 0x118), Open MPI the address of `ompi_mpi_file_null`.
     pub file_null: usize,
-    /// `MPI_STATUS_IGNORE` as the family's C library expects it (address value).
+    /// `MPI_STATUS_IGNORE` and `MPI_STATUSES_IGNORE` as the family's C library expects them
+    /// (address value): both sentinels have one value in every family, so one field serves both.
+    /// MPICH `v4.3.2` `mpi.h.in` L546-547 (`(MPI_Status *)1` twice), Open MPI `v5.0.10` `mpi.h.in`
+    /// L934-935 (null twice), standard ABI `d224b2bf` `mpi.h` L280-281 (null twice).
     pub status_ignore: usize,
     /// `MPI_IN_PLACE` as the family's C library expects it (pointer value).
     pub in_place: usize,
@@ -250,7 +253,39 @@ pub struct Consts {
     pub op_maxloc: usize,
     /// Offsets of `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` in the family's `MPI_Status`.
     pub status_offsets: (usize, usize, usize),
+    /// `sizeof(MPI_Status)` of the family: the stride of its status arrays. It differs from the
+    /// stride of the neutral `MPI_Status` (80 bytes), which is why a status array is never passed
+    /// to the library as it is.
+    pub status_size: usize,
 }
+
+/// The layout of a family's `MPI_Status`: its size and the offsets of `MPI_SOURCE`, `MPI_TAG` and
+/// `MPI_ERROR`. One table for [`Consts::for_family`] and for the const assertions in `types.rs`.
+#[derive(Copy, Clone)]
+pub(crate) struct StatusLayout {
+    pub(crate) size: usize,
+    pub(crate) offsets: (usize, usize, usize),
+}
+
+/// MPICH: `count_lo`, `count_hi_and_cancelled`, then `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR`, five
+/// `int`s. MPICH `v4.3.2` `src/include/mpi.h.in` L378-384 (`v4.2.0` L425-431 agrees).
+pub(crate) const MPICH_STATUS: StatusLayout = StatusLayout {
+    size: 20,
+    offsets: (8, 12, 16),
+};
+/// Open MPI: `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR`, `_cancelled`, then a `size_t` `_ucount` (LP64,
+/// and the crate is 64-bit only): 24 bytes. Open MPI `v5.0.10` `ompi/include/mpi.h.in` L455-467
+/// (`v4.1.6` L441-453 agrees).
+pub(crate) const OPEN_MPI_STATUS: StatusLayout = StatusLayout {
+    size: 24,
+    offsets: (0, 4, 8),
+};
+/// Standard ABI: `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR`, then `MPI_internal[5]`: 32 bytes. Header
+/// only, no lane. `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h` L40-45.
+pub(crate) const STANDARD_ABI_STATUS: StatusLayout = StatusLayout {
+    size: 32,
+    offsets: (0, 4, 8),
+};
 
 /// `MPI_SUCCESS` is 0 in every family.
 pub const SUCCESS: c_int = 0;
@@ -464,9 +499,8 @@ impl Consts {
                 op_bxor: 0x5800000a,
                 op_minloc: 0x5800000b,
                 op_maxloc: 0x5800000c,
-                // `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` follow `count_lo` and `count_hi_and_cancelled`:
-                // MPICH `v4.3.2` `src/include/mpi.h.in` L378-384.
-                status_offsets: (8, 12, 16),
+                status_offsets: MPICH_STATUS.offsets,
+                status_size: MPICH_STATUS.size,
             },
             Family::StandardAbi => Consts {
                 comm_world: 0x101,
@@ -665,9 +699,8 @@ impl Consts {
                 op_bxor: 0x2a,
                 op_minloc: 0x38,
                 op_maxloc: 0x39,
-                // `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` come first, then `MPI_internal[5]`: header only, no
-                // lane. `mpi-forum/mpi-abi-stubs` `d224b2bf` `mpi.h` L40-45.
-                status_offsets: (0, 4, 8),
+                status_offsets: STANDARD_ABI_STATUS.offsets,
+                status_size: STANDARD_ABI_STATUS.size,
             },
             Family::OpenMpi => Consts {
                 comm_world: addr("ompi_mpi_comm_world"),
@@ -869,9 +902,8 @@ impl Consts {
                 op_bxor: addr("ompi_mpi_op_bxor"),
                 op_minloc: addr("ompi_mpi_op_minloc"),
                 op_maxloc: addr("ompi_mpi_op_maxloc"),
-                // `MPI_SOURCE`, `MPI_TAG`, `MPI_ERROR` come first, then `_cancelled` and `_ucount`: Open MPI
-                // `v5.0.10` `ompi/include/mpi.h.in` L455-467.
-                status_offsets: (0, 4, 8),
+                status_offsets: OPEN_MPI_STATUS.offsets,
+                status_size: OPEN_MPI_STATUS.size,
             },
         }
     }
@@ -996,6 +1028,11 @@ mod tests {
             (-2, -1, -1, -3)
         );
         assert_eq!((m.status_offsets.0, a.status_offsets.0), (8, 0));
+        // `sizeof(MPI_Status)` (drift-resistance only: the values repeat the table's literals,
+        // they do not check the library): five `int`s, four `int`s and a `size_t`, three `int`s
+        // and `int[5]`.
+        let o = Consts::for_family(Family::OpenMpi, |_| 0);
+        assert_eq!((m.status_size, o.status_size, a.status_size), (20, 24, 32));
         assert_eq!((a.thread_serialized, a.thread_multiple), (2048, 4096));
         assert!(m.thread_single < m.thread_funneled && a.thread_funneled < a.thread_serialized);
         // Predefined ops: MPICH `mpi.h` 5.0.2 and the standard ABI `mpi.h` (`d224b2bf`).

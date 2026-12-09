@@ -99,6 +99,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("immediate_probe", immediate_probe),
     ("status_out", status_out),
     ("requests", requests),
+    ("status_arrays", status_arrays),
     ("all_to_all_varcount", all_to_all_varcount),
     ("generated_thunks", generated_thunks),
     ("errors_return", errors_return),
@@ -1202,6 +1203,518 @@ fn requests(comm: &SimpleCommunicator) {
     assert_eq!(status.MPI_SOURCE, any_source, "empty status source");
     assert_eq!(status.MPI_TAG, any_tag, "empty status tag");
     assert_eq!(count_of(&status), 0, "empty status count");
+}
+
+/// The three-argument raw `MPI_Irecv` of `count` `i32`s from `source` with `tag`.
+fn raw_irecv(comm: ffi::MPI_Comm, buf: &mut [i32], source: i32, tag: i32) -> ffi::MPI_Request {
+    let mut request = ffi::RSMPI_REQUEST_NULL();
+    let rc = unsafe {
+        ffi::MPI_Irecv(
+            buf.as_mut_ptr() as *mut c_void,
+            buf.len() as Count,
+            i32::equivalent_datatype().as_raw(),
+            source,
+            tag,
+            comm,
+            &mut request,
+        )
+    };
+    check(rc, "MPI_Irecv");
+    assert_ne!(
+        request,
+        ffi::RSMPI_REQUEST_NULL(),
+        "Irecv wrote the request"
+    );
+    request
+}
+
+/// The raw `MPI_Isend` of `buf` to `dest` with `tag`.
+fn raw_isend(comm: ffi::MPI_Comm, buf: &[i32], dest: i32, tag: i32) -> ffi::MPI_Request {
+    let mut request = ffi::RSMPI_REQUEST_NULL();
+    let rc = unsafe {
+        ffi::MPI_Isend(
+            buf.as_ptr() as *const c_void,
+            buf.len() as Count,
+            i32::equivalent_datatype().as_raw(),
+            dest,
+            tag,
+            comm,
+            &mut request,
+        )
+    };
+    check(rc, "MPI_Isend");
+    request
+}
+
+/// The sends of one step: each message buffer stays alive until the sends are completed.
+struct Sends {
+    comm: ffi::MPI_Comm,
+    requests: Vec<ffi::MPI_Request>,
+    buffers: Vec<Vec<i32>>,
+}
+
+impl Sends {
+    fn new(comm: ffi::MPI_Comm) -> Self {
+        Sends {
+            comm,
+            requests: Vec::new(),
+            buffers: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, buf: Vec<i32>, dest: i32, tag: i32) {
+        // The heap block of `buf` does not move when the vectors grow.
+        self.requests.push(raw_isend(self.comm, &buf, dest, tag));
+        self.buffers.push(buf);
+    }
+
+    /// Complete the sends one by one with `MPI_Wait` and `MPI_STATUS_IGNORE`, so that the steps
+    /// do not depend on `MPI_STATUSES_IGNORE` before the step that tests it.
+    fn wait(mut self) {
+        for request in &mut self.requests {
+            let rc = unsafe { ffi::MPI_Wait(request, ffi::RSMPI_STATUS_IGNORE()) };
+            check(rc, "MPI_Wait on a send");
+        }
+    }
+}
+
+/// Whether the three public fields of `status` are still the pre-set `-12345`.
+fn is_preset(status: &ffi::MPI_Status) -> bool {
+    (status.MPI_SOURCE, status.MPI_TAG, status.MPI_ERROR) == (-12345, -12345, -12345)
+}
+
+/// The status arrays and the request arrays: `MPI_Waitall`, `MPI_Testall`, `MPI_Waitsome`,
+/// `MPI_Testsome`, `MPI_Waitany`, `MPI_Testany` and `MPI_STATUSES_IGNORE`.
+///
+/// Raw `ffi`, because the steps check what the safe layer hides: pre-set status fields, the
+/// `MPI_ERROR` field, the compact placement of the `*some` statuses and the sentinel. Rank `r`
+/// sends the message `k` of the call `s` (a number of its own per call) to `next` with the tag
+/// `1000 * (s + 1) + 10 * r + k` and `k + 1` values, so the source, tag, count and payload of every element differ. Every receive
+/// is posted with its **specific** tag: messages of one source in one communicator are
+/// non-overtaking only when they match the same receive, so a receive with `MPI_ANY_TAG` could
+/// take any of them and the element-wise checks would no longer be determined.
+///
+/// Steps: 1 `Waitall`, 2 `Testall`, 3 `Waitsome` and `Testsome` (the first round is determined
+/// by sending only message 2), 4 `Waitany` and `Testany`, 5 `Waitall` with `MPI_STATUSES_IGNORE`,
+/// 6 `Testall` with a truncated receive (a completion with `MPI_ERR_IN_STATUS`), 7 `Waitall` over
+/// more requests than the 16 the backend keeps inline.
+///
+/// `MPI_ERROR` is asserted only where the standard defines it (MPI-4.1 section 3.2.5): it is
+/// updated if and only if the call returns `MPI_ERR_IN_STATUS`, so under a successful call the
+/// pre-set value must survive (steps 1 to 4) and under `MPI_ERR_IN_STATUS` it holds the
+/// per-request code (step 6).
+fn status_arrays(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    let rank = comm.rank();
+    if size < 2 {
+        // The ring needs a second rank; a send to oneself is not guaranteed to complete.
+        if rank == 0 {
+            println!("rank 0: status_arrays: NOT EXERCISED: needs at least 2 ranks");
+        }
+        return;
+    }
+    // The tag must stay far below the tag upper bound (at least 32767).
+    assert!(size <= 100, "status_arrays: at most 100 ranks");
+    let next = (rank + 1) % size;
+    let prev = (rank + size - 1) % size;
+    let tag = |step: i32, src: i32, k: i32| 1000 * (step + 1) + 10 * src + k;
+    let payload = |step: i32, src: i32, k: i32| -> Vec<i32> {
+        (0..=k)
+            .map(|j| step * 1_000_000 + (k + 1) * 100_000 + src * 100 + j)
+            .collect()
+    };
+    let int = i32::equivalent_datatype();
+    let comm_raw = comm.as_raw();
+    let null_request = ffi::RSMPI_REQUEST_NULL();
+    let undefined = ffi::RSMPI_UNDEFINED();
+    let count_of = |status: &ffi::MPI_Status| Status::from_raw(*status).count(int);
+    let recv_buffers = || -> Vec<Vec<i32>> { (0..3).map(|k| vec![0i32; k + 1]).collect() };
+    // Post the receives of message `0..3` of `step` from `prev`, specific tags.
+    let post_receives = |step: i32, bufs: &mut Vec<Vec<i32>>| -> Vec<ffi::MPI_Request> {
+        (0..3)
+            .map(|k| raw_irecv(comm_raw, &mut bufs[k as usize], prev, tag(step, prev, k)))
+            .collect()
+    };
+    // Send message `k` of the call `step` to `next`.
+    let send_one = |sends: &mut Sends, step: i32, k: i32| {
+        sends.push(payload(step, rank, k), next, tag(step, rank, k));
+    };
+    // The element checks shared by the steps: message `k` of `step` from `prev` was received.
+    let check_element = |what: &str, step: i32, k: i32, status: &ffi::MPI_Status, got: &[i32]| {
+        assert_eq!(status.MPI_SOURCE, prev, "{what}: source of message {k}");
+        assert_eq!(
+            status.MPI_TAG,
+            tag(step, prev, k),
+            "{what}: tag of message {k}"
+        );
+        assert_eq!(count_of(status), k + 1, "{what}: count of message {k}");
+        assert_eq!(
+            got,
+            &payload(step, prev, k)[..],
+            "{what}: payload of message {k}"
+        );
+    };
+
+    // Step 1, `MPI_Waitall` on three pre-set statuses.
+    {
+        let mut bufs = recv_buffers();
+        let mut rreqs = post_receives(1, &mut bufs);
+        let mut sends = Sends::new(comm_raw);
+        (0..3).for_each(|k| send_one(&mut sends, 1, k));
+        let mut statuses = [preset_status(); 3];
+        let rc = unsafe { ffi::MPI_Waitall(3, rreqs.as_mut_ptr(), statuses.as_mut_ptr()) };
+        check(rc, "MPI_Waitall");
+        for k in 0..3 {
+            check_element("Waitall", 1, k, &statuses[k as usize], &bufs[k as usize]);
+            // Under `rc == 0` the field is not updated (MPI-4.1 section 3.2.5).
+            assert_eq!(
+                statuses[k as usize].MPI_ERROR, -12345,
+                "Waitall leaves MPI_ERROR of element {k}"
+            );
+            assert_eq!(rreqs[k as usize], null_request, "Waitall frees request {k}");
+        }
+        sends.wait();
+    }
+    comm.barrier();
+
+    // Step 2, `MPI_Testall`: nothing was sent yet at the first poll, so it must report no
+    // completion and leave the pre-set statuses and the requests alone; once it does complete,
+    // the same element checks as step 1.
+    {
+        let mut bufs = recv_buffers();
+        let mut rreqs = post_receives(2, &mut bufs);
+        let mut sends = Sends::new(comm_raw);
+        let statuses = loop {
+            let mut statuses = [preset_status(); 3];
+            let mut flag: Count = -1;
+            let rc = unsafe {
+                ffi::MPI_Testall(3, rreqs.as_mut_ptr(), &mut flag, statuses.as_mut_ptr())
+            };
+            check(rc, "MPI_Testall");
+            if flag != 0 {
+                break statuses;
+            }
+            assert!(
+                statuses.iter().all(is_preset),
+                "Testall without completion leaves the statuses"
+            );
+            assert!(
+                rreqs.iter().all(|r| *r != null_request),
+                "Testall without completion keeps the requests"
+            );
+            if sends.requests.is_empty() {
+                // Nobody has sent before this barrier.
+                comm.barrier();
+                (0..3).for_each(|k| send_one(&mut sends, 2, k));
+            }
+        };
+        assert!(
+            !sends.requests.is_empty(),
+            "the first Testall ran before any send"
+        );
+        for k in 0..3 {
+            check_element("Testall", 2, k, &statuses[k as usize], &bufs[k as usize]);
+            assert_eq!(
+                statuses[k as usize].MPI_ERROR, -12345,
+                "Testall leaves MPI_ERROR of element {k}"
+            );
+            assert_eq!(rreqs[k as usize], null_request, "Testall frees request {k}");
+        }
+        sends.wait();
+    }
+    comm.barrier();
+
+    // Step 3, `MPI_Waitsome` and `MPI_Testsome`. The first round is determined: only message 2
+    // is sent before the receiver has completed it, so the first completion round is exactly
+    // `{2}`, and its status is in the **first** location of the array (MPI-4.1 section 3.7.5),
+    // not at index 2. Later rounds vary per library (one round of two or two of one), so they
+    // are only checked to complete every remaining index once with the right status.
+    for (step, use_test) in [(3, false), (4, true)] {
+        let what = if use_test { "Testsome" } else { "Waitsome" };
+        let mut bufs = recv_buffers();
+        let mut rreqs = post_receives(step, &mut bufs);
+        let mut sends = Sends::new(comm_raw);
+        send_one(&mut sends, step, 2);
+        let mut done = [false; 3];
+        let mut round = 0;
+        while !done.iter().all(|d| *d) {
+            let mut statuses = [preset_status(); 3];
+            let mut outcount: Count = -1;
+            let mut indices: [Count; 3] = [-1; 3];
+            let rc = unsafe {
+                if use_test {
+                    ffi::MPI_Testsome(
+                        3,
+                        rreqs.as_mut_ptr(),
+                        &mut outcount,
+                        indices.as_mut_ptr(),
+                        statuses.as_mut_ptr(),
+                    )
+                } else {
+                    ffi::MPI_Waitsome(
+                        3,
+                        rreqs.as_mut_ptr(),
+                        &mut outcount,
+                        indices.as_mut_ptr(),
+                        statuses.as_mut_ptr(),
+                    )
+                }
+            };
+            check(rc, what);
+            assert_ne!(outcount, undefined, "{what}: active requests remain");
+            assert!((0..=3).contains(&outcount), "{what}: outcount {outcount}");
+            let outcount = outcount as usize;
+            if outcount == 0 {
+                // Only `Testsome` may report nothing done (`Waitsome` blocks): leave the
+                // statuses alone and poll again.
+                assert!(use_test, "{what} returned no completion");
+                assert!(statuses.iter().all(is_preset), "{what} without completion");
+                continue;
+            }
+            if round == 0 {
+                assert_eq!(outcount, 1, "{what}: first round completes one request");
+                assert_eq!(indices[0], 2, "{what}: first round completes message 2");
+                // The statuses past `outcount` keep what they had.
+                assert!(
+                    statuses[1..].iter().all(is_preset),
+                    "{what}: statuses past outcount untouched"
+                );
+                assert_eq!(count_of(&statuses[1]), 0, "{what}: raw bytes past outcount");
+                assert_eq!(count_of(&statuses[2]), 0, "{what}: raw bytes past outcount");
+            }
+            // Only `indices[..outcount]` and `statuses[..outcount]` are defined.
+            for j in 0..outcount {
+                let k = indices[j];
+                assert!((0..3).contains(&k), "{what}: index {k}");
+                assert!(!done[k as usize], "{what}: index {k} completed twice");
+                done[k as usize] = true;
+                check_element(what, step, k, &statuses[j], &bufs[k as usize]);
+                assert_eq!(statuses[j].MPI_ERROR, -12345, "{what} leaves MPI_ERROR");
+                assert_eq!(rreqs[k as usize], null_request, "{what} frees request {k}");
+            }
+            if round == 0 {
+                // Release messages 0 and 1: the zero-byte exchange tells `prev` that this rank
+                // finished its first round, and waits for `next` to say the same.
+                let (mut token, mut token_in) = (0u8, 0u8);
+                let rc = unsafe {
+                    ffi::MPI_Sendrecv(
+                        &mut token as *mut u8 as *const c_void,
+                        0,
+                        u8::equivalent_datatype().as_raw(),
+                        prev,
+                        999,
+                        &mut token_in as *mut u8 as *mut c_void,
+                        0,
+                        u8::equivalent_datatype().as_raw(),
+                        next,
+                        999,
+                        comm_raw,
+                        ffi::RSMPI_STATUS_IGNORE(),
+                    )
+                };
+                check(rc, "MPI_Sendrecv handshake");
+                send_one(&mut sends, step, 0);
+                send_one(&mut sends, step, 1);
+            }
+            round += 1;
+        }
+        sends.wait();
+        comm.barrier();
+    }
+
+    // Step 4, `MPI_Waitany` and `MPI_Testany`, one status each.
+    for (step, use_test) in [(5, false), (6, true)] {
+        let what = if use_test { "Testany" } else { "Waitany" };
+        let mut bufs = recv_buffers();
+        let mut rreqs = post_receives(step, &mut bufs);
+        let mut sends = Sends::new(comm_raw);
+        (0..3).for_each(|k| send_one(&mut sends, step, k));
+        let mut done = [false; 3];
+        for _ in 0..3 {
+            let (index, status) = loop {
+                let mut status = preset_status();
+                let mut index: Count = -1;
+                let mut flag: Count = 1;
+                let rc = unsafe {
+                    if use_test {
+                        ffi::MPI_Testany(3, rreqs.as_mut_ptr(), &mut index, &mut flag, &mut status)
+                    } else {
+                        ffi::MPI_Waitany(3, rreqs.as_mut_ptr(), &mut index, &mut status)
+                    }
+                };
+                check(rc, what);
+                if flag != 0 {
+                    break (index, status);
+                }
+                assert!(is_preset(&status), "{what} without completion");
+            };
+            assert!((0..3).contains(&index), "{what}: index {index}");
+            assert!(!done[index as usize], "{what}: index {index} twice");
+            done[index as usize] = true;
+            check_element(what, step, index, &status, &bufs[index as usize]);
+            assert_eq!(
+                rreqs[index as usize], null_request,
+                "{what} frees request {index}"
+            );
+        }
+        if !use_test {
+            // No active request left: the index is `MPI_UNDEFINED` and the status is empty.
+            let mut status = preset_status();
+            let mut index: Count = -1;
+            let rc = unsafe { ffi::MPI_Waitany(3, rreqs.as_mut_ptr(), &mut index, &mut status) };
+            check(rc, "MPI_Waitany on null requests");
+            assert_eq!(index, undefined, "Waitany over null requests: index");
+            assert_eq!(
+                status.MPI_SOURCE,
+                ffi::RSMPI_ANY_SOURCE(),
+                "empty status source"
+            );
+            assert_eq!(status.MPI_TAG, ffi::RSMPI_ANY_TAG(), "empty status tag");
+            assert_eq!(count_of(&status), 0, "empty status count");
+        }
+        sends.wait();
+        comm.barrier();
+    }
+
+    // Step 5, `MPI_Waitall` with `MPI_STATUSES_IGNORE`: the call succeeds, the payloads arrive and
+    // the requests are null.
+    {
+        let mut bufs = recv_buffers();
+        let mut rreqs = post_receives(7, &mut bufs);
+        let mut sends = Sends::new(comm_raw);
+        (0..3).for_each(|k| send_one(&mut sends, 7, k));
+        let rc = unsafe { ffi::MPI_Waitall(3, rreqs.as_mut_ptr(), ffi::RSMPI_STATUSES_IGNORE()) };
+        check(rc, "MPI_Waitall with STATUSES_IGNORE");
+        for k in 0..3 {
+            assert_eq!(
+                bufs[k as usize],
+                payload(7, prev, k),
+                "STATUSES_IGNORE payload {k}"
+            );
+            assert_eq!(
+                rreqs[k as usize], null_request,
+                "STATUSES_IGNORE request {k}"
+            );
+        }
+        sends.wait();
+    }
+    comm.barrier();
+
+    // Step 6, `MPI_Testall([fits, truncated])` under `MPI_ERRORS_RETURN` on a duplicate (freed on
+    // return) and on `MPI_COMM_WORLD` and `MPI_COMM_SELF` (restored on return and on unwind), so no
+    // other scenario sees a non-fatal handler. An overflowing receive is erroneous and
+    // the standard mandates no behaviour for it (MPI-4.1 section 3.2.4), so this step rests on
+    // the measurement of the CI libraries: `rc` is of the class `MPI_ERR_IN_STATUS`, the
+    // `MPI_ERROR` of the first status is `MPI_SUCCESS` and that of the second is of the class
+    // `MPI_ERR_TRUNCATE`. Classes are compared through `MPI_Error_class`, never raw values, which
+    // differ per family. No request state is asserted.
+    //
+    // The call is `MPI_Testall` in a polling loop, not `MPI_Waitall`. The Open MPI of the older
+    // image never returns from an `MPI_Waitall` that finds a request already completed with an
+    // error (here the truncated receive), when the thread level is above `MPI_THREAD_SINGLE`
+    // (these scenarios ask for `MPI_THREAD_FUNNELED`): its `failed > 0` path skips the wait and
+    // then spins in `WAIT_SYNC_RELEASE` (`ompi/request/req_wait.c` L225 and L371 at tag `v4.1.6`;
+    // upstream marks the sync signalled before that jump in later releases). A plain C program
+    // hangs the same way on that lane, so the wrapper is not the cause. `MPI_Testall` uses no
+    // wait object and never hung. So the `MPI_ERR_IN_STATUS` path of `MPI_Waitall` is not run
+    // by any scenario.
+    {
+        // MPICH reports `MPI_ERR_IN_STATUS` of a request array through the handler of
+        // `MPI_COMM_WORLD`, Open MPI through the one of the request's communicator: both are
+        // switched, and put back on drop, also while a failed assertion unwinds.
+        let _errors_return = ErrorsReturn::set();
+        let dup = comm.duplicate();
+        let dup_raw = dup.as_raw();
+        check(
+            unsafe { ffi::MPI_Comm_set_errhandler(dup_raw, ffi::RSMPI_ERRORS_RETURN()) },
+            "MPI_Comm_set_errhandler",
+        );
+        let ok_tag = tag(8, prev, 0);
+        let bad_tag = tag(8, prev, 1);
+        let mut fits = vec![0i32; 2];
+        let mut small = vec![0i32; 1];
+        let mut rreqs = [
+            raw_irecv(dup_raw, &mut fits, prev, ok_tag),
+            raw_irecv(dup_raw, &mut small, prev, bad_tag),
+        ];
+        let mut sends = Sends::new(dup_raw);
+        sends.push(vec![7, 8], next, tag(8, rank, 0));
+        sends.push(vec![1, 2, 3], next, tag(8, rank, 1));
+        let mut statuses = [preset_status(); 2];
+        // A completion with an error ends the loop even if a library reports `flag == 0` with it.
+        let rc = loop {
+            let mut flag: Count = -1;
+            let rc = unsafe {
+                ffi::MPI_Testall(2, rreqs.as_mut_ptr(), &mut flag, statuses.as_mut_ptr())
+            };
+            if flag != 0 || rc != ffi::RSMPI_SUCCESS() {
+                break rc;
+            }
+        };
+        assert_ne!(rc, ffi::RSMPI_SUCCESS(), "Testall with a truncated receive");
+        assert_eq!(
+            error_class(rc),
+            ffi::RSMPI_ERR_IN_STATUS(),
+            "Testall class of rc"
+        );
+        assert_eq!(fits, [7, 8], "the receive that fits");
+        assert_eq!(statuses[0].MPI_SOURCE, prev, "ok element source");
+        assert_eq!(statuses[0].MPI_TAG, ok_tag, "ok element tag");
+        assert_eq!(
+            statuses[0].MPI_ERROR,
+            ffi::RSMPI_SUCCESS(),
+            "ok element MPI_ERROR"
+        );
+        assert_ne!(
+            statuses[1].MPI_ERROR,
+            ffi::RSMPI_SUCCESS(),
+            "truncated element MPI_ERROR"
+        );
+        assert_eq!(
+            error_class(statuses[1].MPI_ERROR),
+            ffi::RSMPI_ERR_TRUNCATE(),
+            "class of the truncated element's MPI_ERROR"
+        );
+        sends.wait();
+    }
+    comm.barrier();
+
+    // Step 7, `MPI_Waitall` over more requests than the 16 the backend keeps inline (`Scratch` in
+    // `functions.rs`: 16 requests, and 16 statuses of 32 bytes each, so the count decides, not the
+    // family's status size): the status copy takes the heap path on every library, and the
+    // request narrowing too on MPICH. One `i32` per message, a tag of its own per message.
+    {
+        const MANY: usize = 20;
+        // Every message of a source has a tag of its own, 20000 + k.
+        let many_tag = |k: usize| 20_000 + k as i32;
+        let mut bufs: Vec<[i32; 1]> = vec![[0]; MANY];
+        let mut rreqs: Vec<_> = bufs
+            .iter_mut()
+            .enumerate()
+            .map(|(k, buf)| raw_irecv(comm_raw, buf, prev, many_tag(k)))
+            .collect();
+        let mut sends = Sends::new(comm_raw);
+        for k in 0..MANY {
+            sends.push(vec![9_000_000 + rank * 100 + k as i32], next, many_tag(k));
+        }
+        let mut statuses = vec![preset_status(); MANY];
+        let rc =
+            unsafe { ffi::MPI_Waitall(MANY as Count, rreqs.as_mut_ptr(), statuses.as_mut_ptr()) };
+        check(rc, "MPI_Waitall over many requests");
+        for k in 0..MANY {
+            assert_eq!(statuses[k].MPI_SOURCE, prev, "many: source {k}");
+            assert_eq!(statuses[k].MPI_TAG, many_tag(k), "many: tag {k}");
+            assert_eq!(count_of(&statuses[k]), 1, "many: count {k}");
+            assert_eq!(
+                bufs[k][0],
+                9_000_000 + prev * 100 + k as i32,
+                "many: payload {k}"
+            );
+            assert_eq!(statuses[k].MPI_ERROR, -12345, "many: MPI_ERROR {k}");
+            assert_eq!(rreqs[k], null_request, "many: request {k}");
+        }
+        sends.wait();
+    }
 }
 
 /// Rank `r` sends `(r + d) % 3 + 1` values to rank `d`; value `k` is `r * 1000 + d * 10 + k`

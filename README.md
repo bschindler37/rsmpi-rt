@@ -94,19 +94,21 @@ default-kind `gfortran`; on an MPICH built without Fortran, with `-fdefault-inte
 another `long double`, those accessors return handles that library does not have.
 The pointer sentinels `RSMPI_IN_PLACE`, `RSMPI_UNWEIGHTED` and `RSMPI_WEIGHTS_EMPTY` return the
 loaded family's own value (MPICH reads the contents of its exported `MPI_UNWEIGHTED` and
-`MPI_WEIGHTS_EMPTY` variables at load) and the thunks pass them through. `RSMPI_STATUS_IGNORE` stays
-the neutral null: the thunks translate it to the family's own `MPI_STATUS_IGNORE`. `RSMPI_BOTTOM`,
-`RSMPI_STATUSES_IGNORE`, `RSMPI_ERRCODES_IGNORE`, `RSMPI_ARGV_NULL`, `RSMPI_ARGVS_NULL` and the
+`MPI_WEIGHTS_EMPTY` variables at load) and the thunks pass them through. `RSMPI_STATUS_IGNORE` and
+`RSMPI_STATUSES_IGNORE` stay the neutral null: the thunks translate them to the family's own sentinel (one
+value for both in every family). `RSMPI_BOTTOM`, `RSMPI_ERRCODES_IGNORE`, `RSMPI_ARGV_NULL`, `RSMPI_ARGVS_NULL` and the
 `RSMPI_F_*` status sentinels stay stubs until a test can reach them (`mpi-native-sys/gen/coverage.md` gives the reason of each).
 `MPI_Probe`, `MPI_Improbe`, `MPI_Sendrecv` and `MPI_Sendrecv_replace` write an `MPI_Status` and need no
 request, so they are carried (scenario `status_out`): the thunk reads the library's status back into
 the neutral one. `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` produce a request and `MPI_Wait`, `MPI_Test`
 and `MPI_Request_get_status` complete or inspect a single one, so they are carried too (scenario
 `requests`). `MPI_Wait` and `MPI_Test` write the request back whatever the return code is, like the pointer
-families do. Every other call that writes an `MPI_Status` or takes a request stays a stub: the ones that take
-a status array wait for a per-family array layout, `MPI_Request_free`, `MPI_Cancel` and the persistent
-requests are not carried, and `MPI_Status_set_*` and
-`MPI_Status_c2f`/`_f2c` (the Fortran conversion) are not carried yet.
+families do. `MPI_Waitall`, `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`, `MPI_Waitany` and `MPI_Testany`
+complete several requests, so they are carried too (scenario `status_arrays`): the library gets a status array
+in its own layout (the families' `MPI_Status` is 20, 24 or 32 bytes, the neutral one 80) and an MPICH request
+array narrowed to `int`, and both are copied back. Every other call that writes an `MPI_Status` or takes a
+request stays a stub: `MPI_Request_free`, `MPI_Cancel` and the persistent requests are not carried, and
+`MPI_Status_set_*` and `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are not carried yet.
 MPI-IO is carried for the file calls that take or write no status, and for the eight blocking data-access
 calls (`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`, `_write_at` and
 `_write_at_all`, scenario `mpi_io`: the status is read back like the other generated `s` calls, and the
