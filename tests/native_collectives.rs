@@ -1296,7 +1296,7 @@ fn is_preset(status: &ffi::MPI_Status) -> bool {
 ///
 /// Steps: 1 `Waitall`, 2 `Testall`, 3 `Waitsome` and `Testsome` (the first round is determined
 /// by sending only message 2), 4 `Waitany` and `Testany`, 5 `Waitall` with `MPI_STATUSES_IGNORE`,
-/// 6 `Waitall` with a truncated receive (a completion with `MPI_ERR_IN_STATUS`), 7 `Waitall` over
+/// 6 `Testall` with a truncated receive (a completion with `MPI_ERR_IN_STATUS`), 7 `Waitall` over
 /// more requests than the 16 the backend keeps inline.
 ///
 /// `MPI_ERROR` is asserted only where the standard defines it (MPI-4.1 section 3.2.5): it is
@@ -1600,7 +1600,7 @@ fn status_arrays(comm: &SimpleCommunicator) {
     }
     comm.barrier();
 
-    // Step 6, `MPI_Waitall([fits, truncated])` under `MPI_ERRORS_RETURN` on a duplicate (freed on
+    // Step 6, `MPI_Testall([fits, truncated])` under `MPI_ERRORS_RETURN` on a duplicate (freed on
     // return) and on `MPI_COMM_WORLD` and `MPI_COMM_SELF` (restored on return and on unwind), so no
     // other scenario sees a non-fatal handler. An overflowing receive is erroneous and
     // the standard mandates no behaviour for it (MPI-4.1 section 3.2.4), so this step rests on
@@ -1608,6 +1608,12 @@ fn status_arrays(comm: &SimpleCommunicator) {
     // `MPI_ERROR` of the first status is `MPI_SUCCESS` and that of the second is of the class
     // `MPI_ERR_TRUNCATE`. Classes are compared through `MPI_Error_class`, never raw values, which
     // differ per family. No request state is asserted.
+    //
+    // The call is `MPI_Testall` in a polling loop, not `MPI_Waitall`: on the Open MPI of the older
+    // image a `MPI_Waitall` over a truncated receive stayed in the library for good in about one
+    // run in forty (at 2 and at 4 ranks, and also when both requests were complete before the
+    // call), while this loop never did in 600 runs. So the `MPI_ERR_IN_STATUS` path of
+    // `MPI_Waitall` is not run by any scenario.
     {
         // MPICH reports `MPI_ERR_IN_STATUS` of a request array through the handler of
         // `MPI_COMM_WORLD`, Open MPI through the one of the request's communicator: both are
@@ -1631,12 +1637,21 @@ fn status_arrays(comm: &SimpleCommunicator) {
         sends.push(vec![7, 8], next, tag(8, rank, 0));
         sends.push(vec![1, 2, 3], next, tag(8, rank, 1));
         let mut statuses = [preset_status(); 2];
-        let rc = unsafe { ffi::MPI_Waitall(2, rreqs.as_mut_ptr(), statuses.as_mut_ptr()) };
-        assert_ne!(rc, ffi::RSMPI_SUCCESS(), "Waitall with a truncated receive");
+        // A completion with an error ends the loop even if a library reports `flag == 0` with it.
+        let rc = loop {
+            let mut flag: Count = -1;
+            let rc = unsafe {
+                ffi::MPI_Testall(2, rreqs.as_mut_ptr(), &mut flag, statuses.as_mut_ptr())
+            };
+            if flag != 0 || rc != ffi::RSMPI_SUCCESS() {
+                break rc;
+            }
+        };
+        assert_ne!(rc, ffi::RSMPI_SUCCESS(), "Testall with a truncated receive");
         assert_eq!(
             error_class(rc),
             ffi::RSMPI_ERR_IN_STATUS(),
-            "Waitall class of rc"
+            "Testall class of rc"
         );
         assert_eq!(fits, [7, 8], "the receive that fits");
         assert_eq!(statuses[0].MPI_SOURCE, prev, "ok element source");
