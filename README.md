@@ -106,9 +106,12 @@ and `MPI_Request_get_status` complete or inspect a single one, so they are carri
 families do. `MPI_Waitall`, `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`, `MPI_Waitany` and `MPI_Testany`
 complete several requests, so they are carried too (scenario `status_arrays`): the library gets a status array
 in its own layout (the families' `MPI_Status` is 20, 24 or 32 bytes, the neutral one 80) and an MPICH request
-array narrowed to `int`, and both are copied back. Every other call that writes an `MPI_Status` or takes a
-request stays a stub: `MPI_Request_free`, `MPI_Cancel` and the persistent requests are not carried, and
-`MPI_Status_set_*` and `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are not carried yet.
+array narrowed to `int`, and both are copied back. `MPI_Status_set_elements`, `_set_elements_x` and
+`_set_cancelled` are carried as well (scenario `status_set`): they change the library's own bytes of a status
+and define no source, tag or error, so the thunk passes the caller's status to the library and reads nothing
+back. Every other call that writes an `MPI_Status` or takes a request stays a stub: `MPI_Request_free`,
+`MPI_Cancel` and the persistent requests are not carried, and `MPI_Status_c2f`/`_f2c` (the Fortran
+conversion) are not carried yet.
 MPI-IO is carried for the file calls that take or write no status, and for the eight blocking data-access
 calls (`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`, `_write_at` and
 `_write_at_all`, scenario `mpi_io`: the status is read back like the other generated `s` calls, and the

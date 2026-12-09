@@ -1122,26 +1122,6 @@ pub unsafe fn MPI_Status_f2c(f_status: *const MPI_Fint, c_status: *mut MPI_Statu
     crate::stub("MPI_Status_f2c")
 }
 
-pub unsafe fn MPI_Status_set_cancelled(status: *mut MPI_Status, flag: c_int) -> c_int {
-    crate::stub("MPI_Status_set_cancelled")
-}
-
-pub unsafe fn MPI_Status_set_elements(
-    status: *mut MPI_Status,
-    datatype: MPI_Datatype,
-    count: c_int,
-) -> c_int {
-    crate::stub("MPI_Status_set_elements")
-}
-
-pub unsafe fn MPI_Status_set_elements_x(
-    status: *mut MPI_Status,
-    datatype: MPI_Datatype,
-    count: MPI_Count,
-) -> c_int {
-    crate::stub("MPI_Status_set_elements_x")
-}
-
 pub unsafe fn MPI_Type_c2f(datatype: MPI_Datatype) -> MPI_Fint {
     crate::stub("MPI_Type_c2f")
 }

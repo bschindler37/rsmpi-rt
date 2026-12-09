@@ -99,6 +99,7 @@ macro_rules! neutral_ty {
     (hio) => { *mut usize };
     (cs) => { *const MPI_Status };
     (s) => { *mut MPI_Status };
+    (sr) => { *mut MPI_Status };
     (v $t:ty) => { $t };
 }
 macro_rules! int_ty {
@@ -111,6 +112,7 @@ macro_rules! int_ty {
     (hio) => { *mut c_int };
     (cs) => { *const c_void };
     (s) => { *mut c_void };
+    (sr) => { *mut c_void };
     (v $t:ty) => { $t };
 }
 macro_rules! ptr_ty {
@@ -123,6 +125,7 @@ macro_rules! ptr_ty {
     (hio) => { *mut *mut c_void };
     (cs) => { *const c_void };
     (s) => { *mut c_void };
+    (sr) => { *mut c_void };
     (v $t:ty) => { $t };
 }
 /// The MPICH-ABI prologue of one argument. A handle out-pointer (`ho`, `hio`) becomes a pair
@@ -191,6 +194,9 @@ macro_rules! int_conv {
     ($lib:ident, $a:ident, s) => {
         status_arg($lib, $a)
     };
+    ($lib:ident, $a:ident, sr) => {
+        status_arg($lib, $a)
+    };
     ($lib:ident, $a:ident, v) => {
         $a
     };
@@ -217,14 +223,26 @@ macro_rules! ptr_conv {
     ($lib:ident, $a:ident, s) => {
         status_arg($lib, $a)
     };
+    ($lib:ident, $a:ident, sr) => {
+        status_arg($lib, $a)
+    };
     ($lib:ident, $a:ident, v) => {
         $a
     };
 }
 
-/// A thunk whose arguments are handles (`h`), statuses (`s`, `cs`), plain values
+/// A thunk whose arguments are handles (`h`), statuses (`s`, `sr`, `cs`), plain values
 /// (`v name: ty`) or single-handle out-pointers: `ho` (only written, e.g. `MPI_Comm_group`'s
 /// `MPI_Group *`) and `hio` (passed in and written back, e.g. `MPI_Group_free`).
+///
+/// `sr` is a status the library only modifies in place, with **no** read-back: it passes the
+/// caller's status to the library (`raw_ptr()`) and the epilogue does nothing. The three
+/// `MPI_Status_set_*` calls use it. They change the library's hidden bytes (element count,
+/// cancelled flag) and define no source, tag or error; under `s`, [`read_status`] would copy
+/// `raw`'s bytes over the caller's neutral `MPI_SOURCE`, `MPI_TAG` and `MPI_ERROR`. That is
+/// harmless for a status that a call produced, and wrong for one the caller filled in. A null
+/// pointer is translated like under `s` (to the family's `MPI_STATUS_IGNORE`); the standard
+/// does not allow that value for these calls, so the library's own behaviour applies.
 ///
 /// `MPI_File` is a pointer in all three families, so it has its own kinds: `f` (by value) and
 /// `fp` (`MPI_File *`, written by `MPI_File_open` and updated by `MPI_File_close`). Both pass

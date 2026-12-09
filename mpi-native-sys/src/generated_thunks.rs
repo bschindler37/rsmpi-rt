@@ -143,6 +143,9 @@ thunk!(MPI_Scatterv(v sendbuf: *const c_void, v sendcounts: *const c_int, v disp
 thunk!(MPI_Sendrecv(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v dest: c_int, v sendtag: c_int, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, v source: c_int, v recvtag: c_int, h comm, s status) -> c_int);
 thunk!(MPI_Sendrecv_replace(v buf: *mut c_void, v count: c_int, h datatype, v dest: c_int, v sendtag: c_int, v source: c_int, v recvtag: c_int, h comm, s status) -> c_int);
 thunk!(MPI_Ssend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int, v tag: c_int, h comm) -> c_int);
+thunk!(MPI_Status_set_cancelled(sr status, v flag: c_int) -> c_int);
+thunk!(MPI_Status_set_elements(sr status, h datatype, v count: c_int) -> c_int);
+thunk!(MPI_Status_set_elements_x(sr status, h datatype, v count: MPI_Count) -> c_int);
 thunk!(MPI_Test_cancelled(cs status, v flag: *mut c_int) -> c_int);
 thunk!(MPI_Topo_test(h comm, v status: *mut c_int) -> c_int);
 thunk!(MPI_Type_delete_attr(h type_, v type_keyval: c_int) -> c_int);
