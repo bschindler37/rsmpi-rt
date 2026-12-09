@@ -98,6 +98,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("all_gather", all_gather),
     ("immediate_probe", immediate_probe),
     ("status_out", status_out),
+    ("requests", requests),
     ("all_to_all_varcount", all_to_all_varcount),
     ("generated_thunks", generated_thunks),
     ("errors_return", errors_return),
@@ -946,6 +947,261 @@ fn status_out(comm: &SimpleCommunicator) {
     assert_eq!(status.MPI_TAG, any_tag, "null process tag");
     assert_eq!(count_of(&status), 0, "null process count");
     assert_eq!(recv, -1, "null process receives nothing");
+}
+
+/// Single requests: `MPI_Isend`, `MPI_Irecv`, `MPI_Issend` (generated), `MPI_Wait`, `MPI_Test` and
+/// `MPI_Request_get_status` (hand-written). Rank `r` sends step `k` to `next` with the tag
+/// `1000 + 10 * r + k` and `k + 1` values, as in `status_out`, so the source, the tag and the
+/// count of every message differ. Every receive is posted before the send, so nothing depends on
+/// a send completing early. The steps that poll a request (1 and 2) check, with a status pre-set
+/// to `-12345`, that a poll which reports "not complete" leaves the status alone. The first poll
+/// of each runs before any rank has sent (a barrier separates it from the send), so it reports
+/// "not complete" on every library and the pre-set check always runs.
+///
+/// Steps 0, 3 and 4 go through the safe layer (`immediate_receive_into_with_tag`,
+/// `immediate_send_with_tag`, `immediate_synchronous_send_with_tag`, `Request::wait`,
+/// `Request::test`, `wait_without_status`), so the scenario also shows `src/request.rs` on the
+/// native backend. Steps 1, 2 and 5 are raw `ffi`, because only raw calls can pre-set a status
+/// and show the request handle after the call.
+///
+/// Not asserted: `MPI_ERROR` (undefined after a single-completion call, MPI-4.1 section 3.7.3),
+/// and the state of a request after a failed completion (the standard does not define it).
+fn requests(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    let rank = comm.rank();
+    if size < 2 {
+        // The ring needs a second rank; a send to oneself is not guaranteed to complete.
+        if rank == 0 {
+            println!("rank 0: requests: NOT EXERCISED: needs at least 2 ranks");
+        }
+        return;
+    }
+    // The tag must stay far below the tag upper bound (at least 32767).
+    assert!(size <= 100, "requests: at most 100 ranks");
+    let next = (rank + 1) % size;
+    let prev = (rank + size - 1) % size;
+    let tag = |src: i32, k: i32| 1000 + 10 * src + k;
+    let payload = |src: i32, k: i32| -> Vec<i32> {
+        (0..=k).map(|j| (k + 1) * 100_000 + src * 100 + j).collect()
+    };
+    let int = i32::equivalent_datatype();
+    let any_tag = ffi::RSMPI_ANY_TAG();
+    let any_source = ffi::RSMPI_ANY_SOURCE();
+    let null_request = ffi::RSMPI_REQUEST_NULL();
+    let count_of = |status: &ffi::MPI_Status| Status::from_raw(*status).count(int);
+    let unchanged = |status: &ffi::MPI_Status, what: &str| {
+        assert_eq!(status.MPI_SOURCE, -12345, "{what}: source untouched");
+        assert_eq!(status.MPI_TAG, -12345, "{what}: tag untouched");
+    };
+
+    // Step 0, safe API: Irecv(ANY_SOURCE, ANY_TAG) + Isend to `next` + wait.
+    let sent = payload(rank, 0);
+    let mut got = vec![0i32; 1];
+    let status = mpi::request::scope(|scope| {
+        let rreq = comm
+            .any_process()
+            .immediate_receive_into_with_tag(scope, &mut got[..], any_tag);
+        let sreq =
+            comm.process_at_rank(next)
+                .immediate_send_with_tag(scope, &sent[..], tag(rank, 0));
+        let status = rreq.wait();
+        sreq.wait_without_status();
+        status
+    });
+    assert_eq!(status.source_rank(), prev, "wait source");
+    assert_eq!(status.tag(), tag(prev, 0), "wait tag");
+    assert_eq!(status.count(int), 1, "wait count");
+    assert_eq!(got, payload(prev, 0), "wait payload");
+    comm.barrier();
+
+    // Step 1, raw MPI_Test loop on a pre-set status. The request is `REQUEST_NULL` once the test
+    // reports completion (`Request::test` consumes the request, so only raw ffi shows it).
+    let sent = payload(rank, 1);
+    let mut got = vec![0i32; 2];
+    let mut rreq = null_request;
+    let rc = unsafe {
+        ffi::MPI_Irecv(
+            got.as_mut_ptr() as *mut c_void,
+            2,
+            int.as_raw(),
+            any_source,
+            any_tag,
+            comm.as_raw(),
+            &mut rreq,
+        )
+    };
+    check(rc, "MPI_Irecv");
+    assert_ne!(rreq, null_request, "Irecv wrote the request");
+    let mut sreq = null_request;
+    let mut sent_yet = false;
+    let status = loop {
+        let mut status = preset_status();
+        let mut flag: Count = -1;
+        let rc = unsafe { ffi::MPI_Test(&mut rreq, &mut flag, &mut status) };
+        check(rc, "MPI_Test");
+        if flag != 0 {
+            break status;
+        }
+        unchanged(&status, "Test without completion");
+        assert_ne!(
+            rreq, null_request,
+            "Test without completion keeps the request"
+        );
+        if !sent_yet {
+            // The first poll found nothing: nobody has sent yet, and nobody does before this
+            // barrier.
+            comm.barrier();
+            let rc = unsafe {
+                ffi::MPI_Isend(
+                    sent.as_ptr() as *const c_void,
+                    2,
+                    int.as_raw(),
+                    next,
+                    tag(rank, 1),
+                    comm.as_raw(),
+                    &mut sreq,
+                )
+            };
+            check(rc, "MPI_Isend");
+            sent_yet = true;
+        }
+    };
+    assert!(sent_yet, "the first Test ran before any send");
+    assert_eq!(status.MPI_SOURCE, prev, "Test source");
+    assert_eq!(status.MPI_TAG, tag(prev, 1), "Test tag");
+    assert_eq!(count_of(&status), 2, "Test count");
+    assert_eq!(rreq, null_request, "Test frees the request on completion");
+    assert_eq!(got, payload(prev, 1), "Test payload");
+    let rc = unsafe { ffi::MPI_Wait(&mut sreq, ffi::RSMPI_STATUS_IGNORE()) };
+    check(rc, "MPI_Wait on the send");
+    assert_eq!(sreq, null_request, "Wait frees the send request");
+    comm.barrier();
+
+    // Step 2, raw MPI_Request_get_status loop on a pre-set status. It leaves the request active:
+    // `MPI_Wait` then completes it with the same fields and frees it.
+    let sent = payload(rank, 2);
+    let mut got = vec![0i32; 3];
+    let mut rreq = null_request;
+    let rc = unsafe {
+        ffi::MPI_Irecv(
+            got.as_mut_ptr() as *mut c_void,
+            3,
+            int.as_raw(),
+            any_source,
+            any_tag,
+            comm.as_raw(),
+            &mut rreq,
+        )
+    };
+    check(rc, "MPI_Irecv (get_status)");
+    let mut sreq = null_request;
+    let mut sent_yet = false;
+    let status = loop {
+        let mut status = preset_status();
+        let mut flag: Count = -1;
+        let rc = unsafe { ffi::MPI_Request_get_status(rreq, &mut flag, &mut status) };
+        check(rc, "MPI_Request_get_status");
+        if flag != 0 {
+            break status;
+        }
+        unchanged(&status, "Request_get_status without completion");
+        if !sent_yet {
+            comm.barrier();
+            let rc = unsafe {
+                ffi::MPI_Isend(
+                    sent.as_ptr() as *const c_void,
+                    3,
+                    int.as_raw(),
+                    next,
+                    tag(rank, 2),
+                    comm.as_raw(),
+                    &mut sreq,
+                )
+            };
+            check(rc, "MPI_Isend (get_status)");
+            sent_yet = true;
+        }
+    };
+    assert!(sent_yet, "the first Request_get_status ran before any send");
+    assert_eq!(status.MPI_SOURCE, prev, "Request_get_status source");
+    assert_eq!(status.MPI_TAG, tag(prev, 2), "Request_get_status tag");
+    assert_eq!(count_of(&status), 3, "Request_get_status count");
+    // The request is still active: `rreq` was passed by value, so the discriminating check is
+    // that `MPI_Wait` completes it below (a wrong free in `Request_get_status` would break that).
+    let mut wait_status = preset_status();
+    let rc = unsafe { ffi::MPI_Wait(&mut rreq, &mut wait_status) };
+    check(rc, "MPI_Wait after Request_get_status");
+    assert_eq!(rreq, null_request, "Wait frees the request");
+    assert_eq!(wait_status.MPI_SOURCE, prev, "Wait source");
+    assert_eq!(wait_status.MPI_TAG, tag(prev, 2), "Wait tag");
+    assert_eq!(count_of(&wait_status), 3, "Wait count");
+    assert_eq!(got, payload(prev, 2), "Wait payload");
+    // `STATUS_IGNORE` is accepted by `MPI_Wait` (the path of `wait_without_status`).
+    let rc = unsafe { ffi::MPI_Wait(&mut sreq, ffi::RSMPI_STATUS_IGNORE()) };
+    check(rc, "MPI_Wait with STATUS_IGNORE");
+    assert_eq!(
+        sreq, null_request,
+        "Wait with STATUS_IGNORE frees the request"
+    );
+    comm.barrier();
+
+    // Step 3, the safe `Request::test` loop.
+    let sent = payload(rank, 3);
+    let mut got = vec![0i32; 4];
+    let status = mpi::request::scope(|scope| {
+        let mut rreq =
+            comm.any_process()
+                .immediate_receive_into_with_tag(scope, &mut got[..], any_tag);
+        let sreq =
+            comm.process_at_rank(next)
+                .immediate_send_with_tag(scope, &sent[..], tag(rank, 3));
+        let status = loop {
+            match rreq.test() {
+                Ok(status) => break status,
+                Err(pending) => rreq = pending,
+            }
+        };
+        sreq.wait_without_status();
+        status
+    });
+    assert_eq!(status.source_rank(), prev, "Request::test source");
+    assert_eq!(status.tag(), tag(prev, 3), "Request::test tag");
+    assert_eq!(status.count(int), 4, "Request::test count");
+    assert_eq!(got, payload(prev, 3), "Request::test payload");
+    comm.barrier();
+
+    // Step 4, `MPI_Issend` (the synchronous producer): it completes once the receive matched.
+    let sent = payload(rank, 4);
+    let mut got = vec![0i32; 5];
+    let rstatus = mpi::request::scope(|scope| {
+        let rreq = comm.process_at_rank(prev).immediate_receive_into_with_tag(
+            scope,
+            &mut got[..],
+            tag(prev, 4),
+        );
+        let sreq = comm
+            .process_at_rank(next)
+            .immediate_synchronous_send_with_tag(scope, &sent[..], tag(rank, 4));
+        let rstatus = rreq.wait();
+        // The status of a send carries no defined fields: only that the wait completed.
+        let _ = sreq.wait();
+        rstatus
+    });
+    assert_eq!(rstatus.source_rank(), prev, "Issend receive source");
+    assert_eq!(rstatus.tag(), tag(prev, 4), "Issend receive tag");
+    assert_eq!(rstatus.count(int), 5, "Issend receive count");
+    assert_eq!(got, payload(prev, 4), "Issend payload");
+    comm.barrier();
+
+    // Step 5, `MPI_Wait` on `MPI_REQUEST_NULL`: the empty status (MPI-4.1 section 3.7.3).
+    let mut request = null_request;
+    let mut status = preset_status();
+    let rc = unsafe { ffi::MPI_Wait(&mut request, &mut status) };
+    check(rc, "MPI_Wait on MPI_REQUEST_NULL");
+    assert_eq!(request, null_request, "Wait keeps REQUEST_NULL");
+    assert_eq!(status.MPI_SOURCE, any_source, "empty status source");
+    assert_eq!(status.MPI_TAG, any_tag, "empty status tag");
+    assert_eq!(count_of(&status), 0, "empty status count");
 }
 
 /// Rank `r` sends `(r + d) % 3 + 1` values to rank `d`; value `k` is `r * 1000 + d * 10 + k`

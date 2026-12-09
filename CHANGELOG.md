@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the single-request calls: `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` (generated;
+`request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only when the call succeeded, because on failure no
+request exists) and `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` (hand-written). The status is read back
+when `MPI_Wait` returns 0 and when `MPI_Test` or `MPI_Request_get_status` returns 0 with `flag != 0`;
+`MPI_Request_get_status` takes the request by value and leaves it active. The request of `MPI_Wait` and
+`MPI_Test` is written back **whatever the return code is**: the pointer families pass the caller's pointer
+through, and the MPICH arm copies its `c_int` slot (which starts from the caller's handle) back
+unconditionally to match. That differs from `ho`/`hio`, which copy only on success; the branch for a nonzero
+return code is reasoned, not shown by a test, because the standard does not say what the request is after a
+failed completion. The new `requests` scenario exercises all six, through the safe layer where it exists. Still
+stubs: the status-array calls (`MPI_Waitall` and the others), `MPI_Request_free`, `MPI_Cancel` and the
+persistent requests.
+
 The `mpi_io` scenario of `tests/native_collectives.rs` checks `MPI_File_preallocate` on each rank's
 own file over `MPI_COMM_SELF` instead of on the shared file
 ([#42](https://github.com/tensor4all/rsmpi-rt/issues/42)). Open MPI's ompio reads the file size on
@@ -39,11 +52,10 @@ the MPICH arm and in the pointer arm, only when the call returned 0; `MPI_Improb
 and, like `MPI_Iprobe`, reads the status and sets the `MPI_Message` only when a message was matched.
 The generator opens a `*mut MPI_Status` name only from an allowlist (`STATUS_OUT` in
 `gen/classify_stubs.py`), and the new `status_out` scenario exercises all four, with
-`RSMPI_STATUS_IGNORE` and the null process. Still stubs: the calls that complete a single request
-(`MPI_Wait`, `MPI_Test`, `MPI_Request_get_status`) wait for the nonblocking sends and receives; the
-status-array calls (`MPI_Waitall` and the others) wait for a per-family array layout; the MPI-IO
-reads and writes wait for a test of their own; `MPI_Status_set_*` must not read back the fields; and the
-Fortran conversions `MPI_Status_c2f` and `MPI_Status_f2c` go with the other `MPI_Fint` names.
+`RSMPI_STATUS_IGNORE` and the null process. Still stubs: the status-array calls (`MPI_Waitall` and the
+others) wait for a per-family array layout; the MPI-IO reads and writes wait for a test of their own;
+`MPI_Status_set_*` must not read back the fields; and the Fortran conversions `MPI_Status_c2f` and
+`MPI_Status_f2c` go with the other `MPI_Fint` names. The single-request calls follow in the entry above.
 
 The arithmetic and bit-op reduction scenario (`all_reduce_arithmetic_and_bit_ops`) now uses inputs
 whose results differ, do not overflow and are exact at every rank count from 2 (it failed at 3 ranks

@@ -100,11 +100,13 @@ the neutral null: the thunks translate it to the family's own `MPI_STATUS_IGNORE
 `RSMPI_F_*` status sentinels stay stubs until a test can reach them (`mpi-native-sys/gen/coverage.md` gives the reason of each).
 `MPI_Probe`, `MPI_Improbe`, `MPI_Sendrecv` and `MPI_Sendrecv_replace` write an `MPI_Status` and need no
 request, so they are carried (scenario `status_out`): the thunk reads the library's status back into
-the neutral one. Every other call that writes an `MPI_Status` stays a stub: the ones that complete a
-single request (`MPI_Wait`, `MPI_Test`, `MPI_Request_get_status`) wait for the nonblocking sends and
-receives, the ones that take a status array wait for a per-family array layout, and the MPI-IO reads
-and writes and `MPI_Status_set_*` and `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are not
-carried yet.
+the neutral one. `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` produce a request and `MPI_Wait`, `MPI_Test`
+and `MPI_Request_get_status` complete or inspect a single one, so they are carried too (scenario
+`requests`). `MPI_Wait` and `MPI_Test` write the request back whatever the return code is, like the pointer
+families do. Every other call that writes an `MPI_Status` or takes a request stays a stub: the ones that take
+a status array wait for a per-family array layout, `MPI_Request_free`, `MPI_Cancel` and the persistent
+requests are not carried, and the MPI-IO reads and writes and `MPI_Status_set_*` and
+`MPI_Status_c2f`/`_f2c` (the Fortran conversion) are not carried yet.
 MPI-IO is carried only where no `MPI_Status` is written: `MPI_File_open`, `_close`, `MPI_File_delete`,
 `_set_size`, `_get_size`, `_preallocate`, `_get_amode`, `_seek`, `_get_position`, `_get_byte_offset`,
 `_set_view`, `_get_view` (predefined types only), `_get_type_extent`, `_set_atomicity`,
