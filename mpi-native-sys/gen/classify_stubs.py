@@ -130,8 +130,9 @@ OUT_HANDLE_KINDS = {
     "MPI_Ineighbor_allgatherv": {"request": "ho"},
     "MPI_Ineighbor_alltoall": {"request": "ho"},
     "MPI_Ineighbor_alltoallv": {"request": "ho"},
-    # `MPI_Comm_idup` also writes `newcomm`. Both library families publish it before the call
-    # returns (MPICH's generated binding, Open MPI's `ompi_comm_idup_internal`), and the
+    # `MPI_Comm_idup` also writes `newcomm`. The MPICH arm copies its `c_int` slot when the call
+    # returns, which is right because MPICH's binding publishes `*newcomm` before returning; the
+    # pointer families pass the caller's pointer through, so when they write does not matter. The
     # communicator is usable only after the request completed (scenario `nonblocking_collectives`).
     "MPI_Comm_idup": {"newcomm": "ho", "request": "ho"},
 }

@@ -4909,8 +4909,8 @@ fn complete_request(what: &str, request: &mut ffi::MPI_Request) {
 fn nonblocking_collectives(comm: &SimpleCommunicator) {
     let size = comm.size();
     let rank = comm.rank();
-    // The largest index below is about 2 * size^2, which keeps every value of one rank apart
-    // from those of the next (1000 apart).
+    // The largest index below is that of Ialltoallv, 376 at 16 ranks, so no index reaches the
+    // 1000 that separates the values of neighbouring ranks.
     assert!(
         (1..=16).contains(&size),
         "nonblocking_collectives: 1 to 16 ranks"

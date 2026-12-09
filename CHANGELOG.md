@@ -7,8 +7,9 @@
 `_Ialltoall`, `_Ialltoallv`, `_Ireduce`, `_Iallreduce`, `_Ireduce_scatter_block`, `_Ireduce_scatter`, `_Iscan`,
 `_Iexscan`), `MPI_Ineighbor_allgather`, `_allgatherv`, `_alltoall` and `_alltoallv`, and `MPI_Comm_idup`. All are
 generated: `request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only when the call succeeded, and
-`MPI_Comm_idup` has `newcomm` as a second `ho` entry (both library families set it before the call returns, and
-the communicator is usable only after the request completed). The new scenario `nonblocking_collectives` reaches
+`MPI_Comm_idup` has `newcomm` as a second `ho` entry (the MPICH arm copies its slot when the call returns, which
+is right because MPICH publishes `*newcomm` before returning; the communicator is usable only after the request
+completed). The new scenario `nonblocking_collectives` reaches
 every one of them, through the safe `immediate_*` methods where they exist, and starts each request in the same
 order on every rank. `MPI_Ialltoallw` and `MPI_Ineighbor_alltoallw` stay stubs: their datatype arrays need the
 handle-array path, which comes with the derived-datatype work.
