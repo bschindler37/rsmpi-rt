@@ -17,6 +17,11 @@
  *   userbcast R  as nogrow, then rank 0 broadcasts 4242 with MPI_Bcast on MPI_COMM_WORLD (the
  *              communicator the file was opened on) and every rank prints what it received.
  *   race   N   no sleep, N iterations; the first failure is reported and aborts the run.
+ *   setsize R S  as delay, but the follow-up call is MPI_File_set_size(S) instead of (64); it
+ *              prints "SETSIZE" with the return code on every rank that gets past the call.
+ *   racebcast N  as race (the file grows from 100 to 200 in each iteration), plus an MPI_Bcast
+ *              of the iteration number from rank 0 on MPI_COMM_WORLD after MPI_File_preallocate;
+ *              a rank that receives another value prints "RACEBCAST" and aborts the run.
  *
  * Output: one "RESULT" line per rank at the end, or one "FAIL" line per failing rank.
  */
@@ -62,19 +67,23 @@ int main(int argc, char **argv)
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
 
-    if (strcmp(mode, "race") == 0) {
+    MPI_Offset target = 64;
+    if (strcmp(mode, "race") == 0 || strcmp(mode, "racebcast") == 0) {
         iters = argc > 2 ? atoi(argv[2]) : 100;
     } else if (strcmp(mode, "delay") == 0 || strcmp(mode, "retry") == 0 ||
                strcmp(mode, "nogrow") == 0 || strcmp(mode, "self") == 0 ||
-               strcmp(mode, "userbcast") == 0) {
+               strcmp(mode, "userbcast") == 0 || strcmp(mode, "setsize") == 0) {
         delay_rank = argc > 2 ? atoi(argv[2]) : -1;
+        if (strcmp(mode, "setsize") == 0 && argc > 3) {
+            target = strtoll(argv[3], NULL, 0);
+        }
     } else {
         if (rank == 0) {
             fprintf(stderr, "unknown mode %s\n", mode);
         }
         MPI_Abort(MPI_COMM_WORLD, 1);
     }
-    int sleeps = strcmp(mode, "race") != 0 && rank != 0 && (delay_rank < 0 || delay_rank == rank);
+    int sleeps = strncmp(mode, "race", 4) != 0 && rank != 0 && (delay_rank < 0 || delay_rank == rank);
 
     if (rank == 0) {
         const char *dir = getenv("TMPDIR");
@@ -113,8 +122,24 @@ int main(int argc, char **argv)
             printf("USERBCAST rank %d: MPI_Bcast of 4242 from rank 0 delivered %d\n", rank, v);
             fflush(stdout);
         }
+        if (strcmp(mode, "racebcast") == 0) {
+            int v = rank == 0 ? 1000 + it : -1;
+            MPI_Bcast(&v, 1, MPI_INT, 0, MPI_COMM_WORLD);
+            if (v != 1000 + it) {
+                printf("RACEBCAST rank %d iter %d: MPI_Bcast of %d from rank 0 delivered %d\n",
+                       rank, it, 1000 + it, v);
+                fflush(stdout);
+                sleep(1);
+                MPI_Abort(MPI_COMM_WORLD, 5);
+            }
+        }
 
-        int rc = MPI_File_set_size(fh, 64);
+        int rc = MPI_File_set_size(fh, target);
+        if (strcmp(mode, "setsize") == 0) {
+            printf("SETSIZE rank %d: MPI_File_set_size(%lld) returned %d\n", rank,
+                   (long long)target, rc);
+            fflush(stdout);
+        }
         if (rc != MPI_SUCCESS) {
             if (strcmp(mode, "retry") == 0) {
                 int cls = -1;
@@ -134,8 +159,8 @@ int main(int argc, char **argv)
         }
         MPI_Barrier(MPI_COMM_WORLD);
         check(MPI_File_get_size(fh, &got), "MPI_File_get_size");
-        if (got != 64) {
-            printf("NOTE rank %d iter %d: get_size after set_size(64) = %lld\n", rank, it,
+        if (got != target) {
+            printf("NOTE rank %d iter %d: get_size after set_size(target) = %lld\n", rank, it,
                    (long long)got);
         }
         MPI_Barrier(MPI_COMM_WORLD);

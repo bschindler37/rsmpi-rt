@@ -21,13 +21,14 @@ run_case() { # <label> <n> <args...>
   echo "::group::${label} (-n ${n} $*) rc=${rc}"
   cat "${log}"
   echo "::endgroup::"
-  local fails retries results notes ubcast
+  local fails retries results notes ubcast setsize
   fails=$(LC_ALL=C sed -n 's/^FAIL rank \([0-9]*\):.*returned \([0-9-]*\) .*/\1:\2/p' "${log}" | sort | tr '\n' ' ')
   retries=$(LC_ALL=C sed -n 's/^RETRY rank \([0-9]*\):.*returned \([0-9-]*\) (class.*again returned \([0-9-]*\)$/\1:\2->\3/p' "${log}" | sort | tr '\n' ' ')
   results=$(grep -a -c '^RESULT ' "${log}")
   notes=$(grep -a '^NOTE rank' "${log}" | sed 's/.*= //' | sort | uniq -c | tr -s ' ' | tr '\n' ';')
   ubcast=$(LC_ALL=C sed -n 's/^USERBCAST rank \([0-9]*\): .* delivered \([0-9-]*\)$/\1:\2/p' "${log}" | sort | tr '\n' ' ')
-  local line="OUTCOME ${label}: rc=${rc} results=${results}/${n} fails=[${fails% }] retries=[${retries% }] size_notes=[${notes}] user_bcast=[${ubcast% }]"
+  setsize=$(LC_ALL=C sed -n 's/^SETSIZE rank \([0-9]*\): .* returned \([0-9-]*\)$/\1:\2/p' "${log}" | sort | tr '\n' ' ')
+  local line="OUTCOME ${label}: rc=${rc} results=${results}/${n} fails=[${fails% }] retries=[${retries% }] size_notes=[${notes}] user_bcast=[${ubcast% }] setsize=[${setsize% }]"
   echo "${line}"
   summary+=("${line}")
   rm -f "${log}"
@@ -42,6 +43,10 @@ run_case selfcomm-all-n4 4 self -1
 run_case delay-rank1-n2 2 delay 1
 run_case userbcast-all-n4 4 userbcast -1
 run_case userbcast-rank2-n4 4 userbcast 2
+# The value the late rank receives in MPI_File_set_size's first broadcast: a 4-byte 0 written
+# over the low half of the 8-byte size leaves 2^32 unchanged and turns 2^32 + 64 into 2^32.
+run_case setsize-2p32-rank2-n4 4 setsize 2 4294967296
+run_case setsize-2p32plus64-rank2-n4 4 setsize 2 4294967360
 
 if [ "${family}" = openmpi ]; then
   romio=$(ompi_info | LC_ALL=C sed -n 's/.*MCA io: \(romio[0-9]*\).*/\1/p' | head -n 1)
@@ -64,38 +69,41 @@ fi
 
 # The intermittent form: no sleep, RACE_LAUNCHES launches of RACE_ITERS iterations each,
 # once on an idle runner and once with 4 busy loops competing for the cores.
-race() { # <label>
-  local ok=0 fail=0 hang=0 other=0 i rc log
+race() { # <label> <mode: race | racebcast>
+  local ok=0 fail=0 hang=0 other=0 bcast=0 i rc log
   for i in $(seq 1 "${RACE_LAUNCHES}"); do
     log=$(mktemp)
     rc=0
-    timeout -k 5 60 "${launch[@]}" -n 4 "${bin}" race "${RACE_ITERS}" >"${log}" 2>&1 || rc=$?
+    timeout -k 5 60 "${launch[@]}" -n 4 "${bin}" "$2" "${RACE_ITERS}" >"${log}" 2>&1 || rc=$?
     if [ "${rc}" -eq 0 ] && [ "$(grep -a -c '^RESULT ' "${log}")" -eq 4 ]; then
       ok=$((ok + 1))
+    elif grep -a -q '^RACEBCAST ' "${log}"; then
+      bcast=$((bcast + 1))
+      echo "$2 $1 launch ${i}: $(grep -a '^RACEBCAST ' "${log}" | tr '\n' '|')"
     elif grep -a -q '^FAIL ' "${log}"; then
       fail=$((fail + 1))
-      echo "race $1 launch ${i}: $(grep -a '^FAIL ' "${log}" | tr '\n' '|')"
+      echo "$2 $1 launch ${i}: $(grep -a '^FAIL ' "${log}" | tr '\n' '|')"
     elif [ "${rc}" -eq 124 ] || [ "${rc}" -eq 137 ]; then
       hang=$((hang + 1))
-      echo "race $1 launch ${i}: timed out (rc=${rc})"
+      echo "$2 $1 launch ${i}: timed out (rc=${rc})"
     else
       other=$((other + 1))
-      echo "race $1 launch ${i}: rc=${rc}"
+      echo "$2 $1 launch ${i}: rc=${rc}"
       tail -n 20 "${log}"
     fi
     rm -f "${log}"
   done
-  local line="OUTCOME race-$1-n4 (${RACE_LAUNCHES}x${RACE_ITERS} iterations): ok=${ok} fail=${fail} timeout=${hang} other=${other}"
+  local line="OUTCOME $2-$1-n4 (${RACE_LAUNCHES}x${RACE_ITERS} iterations): ok=${ok} wrong_bcast=${bcast} set_size_fail=${fail} timeout=${hang} other=${other}"
   echo "${line}"
   summary+=("${line}")
 }
-race idle
+for m in ${RACE_MODES:-race}; do race idle "${m}"; done
 pids=()
 for _ in 1 2 3 4; do
   (while :; do :; done) &
   pids+=($!)
 done
-race loaded
+for m in ${RACE_MODES:-race}; do race loaded "${m}"; done
 kill "${pids[@]}" 2>/dev/null || true
 
 echo "===== SUMMARY (${family}) ====="

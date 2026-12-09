@@ -72,12 +72,95 @@ jobs:
         run: |
           ${{ matrix.cc }} -O2 -Wall -Wextra -o "${RUNNER_TEMP}/repro" ompi-prealloc-repro/prealloc_repro.c
           ldd "${RUNNER_TEMP}/repro" | grep -i mpi
+      - name: Minimal reproducer (prealloc_bug.c, the program of the Open MPI report)
+        env:
+          LAUNCH: ${{ matrix.launch }}
+          UCX_TLS_OF_THE_LEG: ${{ matrix.ucx_tls }}
+        run: |
+          if [ -n "${UCX_TLS_OF_THE_LEG}" ]; then export UCX_TLS="${UCX_TLS_OF_THE_LEG}"; fi
+          export OMPI_MCA_rmaps_base_oversubscribe=1 PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
+          ${{ matrix.cc }} -Wall -Wextra -o "${RUNNER_TEMP}/prealloc_bug" ompi-prealloc-repro/prealloc_bug.c
+          echo "--- ${LAUNCH} -n 4 prealloc_bug"
+          rc=0
+          timeout -k 5 60 ${LAUNCH} -n 4 "${RUNNER_TEMP}/prealloc_bug" "${RUNNER_TEMP}" > "${RUNNER_TEMP}/bug.log" 2>&1 || rc=$?
+          cat -v "${RUNNER_TEMP}/bug.log"
+          echo "exit code: ${rc}"
+          echo "--- the program's lines, sorted by rank:"
+          grep -a -E '^(rank |Open MPI|MPICH)' "${RUNNER_TEMP}/bug.log" | sort -s -t: -k1,1
       - name: Run the cases
         env:
           LAUNCH: ${{ matrix.launch }}
           UCX_TLS_OF_THE_LEG: ${{ matrix.ucx_tls }}
-          RACE_LAUNCHES: "10"
+          RACE_MODES: racebcast
+          RACE_LAUNCHES: "25"
           RACE_ITERS: "400"
         run: |
           if [ -n "${UCX_TLS_OF_THE_LEG}" ]; then export UCX_TLS="${UCX_TLS_OF_THE_LEG}"; fi
           ompi-prealloc-repro/run-cases.sh ${{ matrix.family }} "${RUNNER_TEMP}/repro"
+
+  # Open MPI v5.0.10 built from the release tarball: the reproducer before and after the
+  # candidate fix (ompi-prealloc-repro/preallocate-fix.patch, io/ompio only).
+  source-build:
+    name: Open MPI v5.0.10 from source, without and with the candidate fix
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and check the tarball
+        run: |
+          cd "${RUNNER_TEMP}"
+          curl -fsSL -o openmpi-5.0.10.tar.bz2 https://download.open-mpi.org/release/open-mpi/v5.0/openmpi-5.0.10.tar.bz2
+          sha256sum openmpi-5.0.10.tar.bz2
+          tar xjf openmpi-5.0.10.tar.bz2
+          sha256sum openmpi-5.0.10/ompi/mca/io/ompio/io_ompio_file_open.c
+          gcc --version | head -n 1
+      - name: Configure and build (unpatched)
+        run: |
+          cd "${RUNNER_TEMP}/openmpi-5.0.10"
+          ./configure --prefix="${RUNNER_TEMP}/ompi" --disable-mpi-fortran --disable-oshmem \
+            --with-libevent=internal --with-hwloc=internal --with-pmix=internal --with-prrte=internal \
+            > configure.log 2>&1 || { tail -n 80 configure.log; exit 1; }
+          make -j"$(nproc)" > make.log 2>&1 || { tail -n 80 make.log; exit 1; }
+          make install > install.log 2>&1 || { tail -n 80 install.log; exit 1; }
+          "${RUNNER_TEMP}/ompi/bin/ompi_info" | grep -E 'Open MPI:|repo revision|MCA io:|MCA fs:'
+      - name: Reproducer, unpatched
+        run: |
+          export PATH="${RUNNER_TEMP}/ompi/bin:${PATH}" LD_LIBRARY_PATH="${RUNNER_TEMP}/ompi/lib"
+          export OMPI_MCA_rmaps_base_oversubscribe=1 PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
+          mpicc -Wall -Wextra -o "${RUNNER_TEMP}/prealloc_bug" ompi-prealloc-repro/prealloc_bug.c
+          mpicc -O2 -Wall -Wextra -o "${RUNNER_TEMP}/repro" ompi-prealloc-repro/prealloc_repro.c
+          rc=0; timeout -k 5 60 mpiexec -n 4 "${RUNNER_TEMP}/prealloc_bug" "${RUNNER_TEMP}" > bug.log 2>&1 || rc=$?
+          grep -a -E '^(rank |Open MPI)' bug.log | sort -s -t: -k1,1; echo "exit code: ${rc}"
+          export TMPDIR="${RUNNER_TEMP}"
+          for args in "delay 2" "userbcast -1"; do
+            rc=0; timeout -k 5 60 mpiexec -n 4 "${RUNNER_TEMP}/repro" ${args} > r.log 2>&1 || rc=$?
+            echo "--- repro ${args}: exit code ${rc}"; grep -a -E '^(FAIL|RESULT|USERBCAST|NOTE rank)' r.log | sort
+          done
+      - name: Apply the candidate fix and rebuild
+        run: |
+          cd "${RUNNER_TEMP}/openmpi-5.0.10"
+          patch -p1 < "${GITHUB_WORKSPACE}/ompi-prealloc-repro/preallocate-fix.patch"
+          make -j"$(nproc)" > make2.log 2>&1 || { tail -n 80 make2.log; exit 1; }
+          make install > install2.log 2>&1 || { tail -n 80 install2.log; exit 1; }
+          sha256sum ompi/mca/io/ompio/io_ompio_file_open.c
+      - name: Reproducer, with the candidate fix
+        run: |
+          export PATH="${RUNNER_TEMP}/ompi/bin:${PATH}" LD_LIBRARY_PATH="${RUNNER_TEMP}/ompi/lib"
+          export OMPI_MCA_rmaps_base_oversubscribe=1 PRTE_MCA_rmaps_default_mapping_policy=:oversubscribe
+          export TMPDIR="${RUNNER_TEMP}"
+          rc=0; timeout -k 5 60 mpiexec -n 4 "${RUNNER_TEMP}/prealloc_bug" "${RUNNER_TEMP}" > bug.log 2>&1 || rc=$?
+          grep -a -E '^(rank |Open MPI)' bug.log | sort -s -t: -k1,1; echo "exit code: ${rc}"
+          for args in "delay 2" "delay -1" "retry -1" "nogrow -1" "userbcast -1" "self -1" "setsize 2 4294967360"; do
+            rc=0; timeout -k 5 60 mpiexec -n 4 "${RUNNER_TEMP}/repro" ${args} > r.log 2>&1 || rc=$?
+            echo "--- repro ${args}: exit code ${rc}"; grep -a -E '^(FAIL|RESULT|USERBCAST|SETSIZE|NOTE rank)' r.log | sort
+          done
+          rc=0; timeout -k 5 60 mpiexec -n 2 "${RUNNER_TEMP}/repro" delay 1 > r.log 2>&1 || rc=$?
+          echo "--- repro -n 2 delay 1: exit code ${rc}"; grep -a -E '^(FAIL|RESULT|NOTE rank)' r.log | sort
+          for mode in race racebcast; do
+            fails=0
+            for i in $(seq 1 10); do
+              rc=0; timeout -k 5 60 mpiexec -n 4 "${RUNNER_TEMP}/repro" ${mode} 400 > r.log 2>&1 || rc=$?
+              [ "${rc}" -eq 0 ] || { fails=$((fails + 1)); grep -a -E '^(FAIL|RACEBCAST)' r.log | head -n 4; }
+            done
+            echo "--- repro ${mode} 400, 10 launches: ${fails} failed"
+          done
