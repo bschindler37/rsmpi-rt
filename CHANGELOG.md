@@ -13,8 +13,10 @@ first `outcount` for `MPI_Waitsome`/`MPI_Testsome`), also under `MPI_ERR_IN_STAT
 code or by class; `MPI_ERROR` is copied only under `MPI_ERR_IN_STATUS` (MPI-4.1 section 3.2.5), unlike the
 single-status calls. The new `status_arrays` scenario checks each call element by element, `MPI_ERROR` under
 success and under a truncated receive (which the standard calls erroneous, so that step rests on a
-measurement, and goes through `MPI_Testall`: an `MPI_Waitall` over a truncated receive stayed in the Open
-MPI of the older CI image in about one run in forty, so no scenario runs the `MPI_ERR_IN_STATUS` path of
+measurement, and goes through `MPI_Testall`: the Open MPI of the older CI image never returns from an
+`MPI_Waitall` that finds a request already completed with an error when the thread level is above
+`MPI_THREAD_SINGLE` (the scenarios ask for `MPI_THREAD_FUNNELED`; `ompi/request/req_wait.c` L225 and L371 at tag
+`v4.1.6`), and a plain C program hangs the same way, so no scenario runs the `MPI_ERR_IN_STATUS` path of
 `MPI_Waitall`), and a call over more requests than the inline buffer holds. Still stubs: `MPI_Request_free`,
 `MPI_Cancel` and the persistent requests.
 

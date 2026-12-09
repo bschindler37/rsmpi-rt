@@ -1609,11 +1609,15 @@ fn status_arrays(comm: &SimpleCommunicator) {
     // `MPI_ERR_TRUNCATE`. Classes are compared through `MPI_Error_class`, never raw values, which
     // differ per family. No request state is asserted.
     //
-    // The call is `MPI_Testall` in a polling loop, not `MPI_Waitall`: on the Open MPI of the older
-    // image a `MPI_Waitall` over a truncated receive stayed in the library for good in about one
-    // run in forty (at 2 and at 4 ranks, and also when both requests were complete before the
-    // call), while this loop never did in 600 runs. So the `MPI_ERR_IN_STATUS` path of
-    // `MPI_Waitall` is not run by any scenario.
+    // The call is `MPI_Testall` in a polling loop, not `MPI_Waitall`. The Open MPI of the older
+    // image never returns from an `MPI_Waitall` that finds a request already completed with an
+    // error (here the truncated receive), when the thread level is above `MPI_THREAD_SINGLE`
+    // (these scenarios ask for `MPI_THREAD_FUNNELED`): its `failed > 0` path skips the wait and
+    // then spins in `WAIT_SYNC_RELEASE` (`ompi/request/req_wait.c` L225 and L371 at tag `v4.1.6`;
+    // upstream marks the sync signalled before that jump in later releases). A plain C program
+    // hangs the same way on that lane, so the wrapper is not the cause. `MPI_Testall` uses no
+    // wait object and never hung. So the `MPI_ERR_IN_STATUS` path of `MPI_Waitall` is not run
+    // by any scenario.
     {
         // MPICH reports `MPI_ERR_IN_STATUS` of a request array through the handler of
         // `MPI_COMM_WORLD`, Open MPI through the one of the request's communicator: both are
