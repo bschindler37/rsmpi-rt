@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+The `mpi_io` scenario of `tests/native_collectives.rs` checks `MPI_File_preallocate` on each rank's
+own file over `MPI_COMM_SELF` instead of on the shared file
+([#42](https://github.com/tensor4all/rsmpi-rt/issues/42)). Open MPI's ompio reads the file size on
+each rank inside the call and makes one more collective call only on the ranks that saw the file
+smaller than the request, so a rank that reads it after rank 0 has grown the file skips that call,
+and its next `MPI_File_set_size` on the shared file failed with `MPI_ERR_OTHER` (16). The collective
+`MPI_File_preallocate` on a shared file is no longer exercised.
+
 `MPI_Comm_get_parent`, `MPI_Comm_dup`, `MPI_Comm_free`, `MPI_Comm_get_errhandler` and
 `MPI_Errhandler_free` are now `thunk!` functions (`ho`/`hio` kinds) instead of hand-written ones.
 The hand-written versions copied the library's slot into the caller's handle after every call, so

@@ -1446,20 +1446,19 @@ fn mpi_io(comm: &SimpleCommunicator) {
     check(unsafe { ffi::MPI_Info_free(&mut info) }, "MPI_Info_free");
     assert_eq!(info, info_null, "Info_free writes INFO_NULL");
 
-    // 7. Size: `MPI_Offset` by value and out. `preallocate` never shrinks. `get_size` is not
-    // collective and Open MPI's collective size changes do not wait for the other ranks, so a
-    // barrier keeps a fast rank's next size change from racing a slow rank's `get_size`.
+    // 7. Size: `MPI_Offset` by value and out. `get_size` is not collective and Open MPI's
+    // collective size changes do not wait for the other ranks, so a barrier keeps a fast rank's
+    // next size change from racing a slow rank's `get_size`. `MPI_File_preallocate` is checked
+    // on this rank's own file over MPI_COMM_SELF (below), not here: Open MPI's ompio reads the
+    // file size on each rank inside the call and makes a further collective call only on the
+    // ranks that saw the file smaller than the request, so a rank that reads it after rank 0 has
+    // grown the file skips that call, and the next `MPI_File_set_size` on the shared file fails
+    // on that rank (#42).
     check(
         unsafe { ffi::MPI_File_set_size(fh, 100) },
         "MPI_File_set_size (grow to 100, shared file)",
     );
     assert_eq!(file_size(fh), 100, "get_size after set_size");
-    comm.barrier();
-    check(
-        unsafe { ffi::MPI_File_preallocate(fh, 200) },
-        "MPI_File_preallocate",
-    );
-    assert_eq!(file_size(fh), 200, "get_size after preallocate");
     comm.barrier();
 
     // 8. Truncation reaches the file system.
@@ -1599,6 +1598,16 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // The effect of each mode, on this rank's own files over MPI_COMM_SELF.
     let (rc, mut fh) = file_open(selfc, &own, create | rdwr);
     check(rc, "MPI_File_open (self)");
+    // `preallocate` grows the file to the requested size (`MPI_Offset` by value).
+    check(
+        unsafe { ffi::MPI_File_set_size(fh, 100) },
+        "MPI_File_set_size (100, own file over MPI_COMM_SELF)",
+    );
+    check(
+        unsafe { ffi::MPI_File_preallocate(fh, 200) },
+        "MPI_File_preallocate (200, own file over MPI_COMM_SELF)",
+    );
+    assert_eq!(file_size(fh), 200, "get_size after preallocate");
     check(
         unsafe { ffi::MPI_File_set_size(fh, 16) },
         "MPI_File_set_size (16, own file over MPI_COMM_SELF)",
