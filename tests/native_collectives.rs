@@ -122,6 +122,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("type_match_size", type_match_size),
     ("combiner_named", combiner_named),
     ("all_reduce_long_double", all_reduce_long_double),
+    ("nonblocking_collectives", nonblocking_collectives),
 ];
 
 fn main() {
@@ -4835,4 +4836,621 @@ fn all_reduce_long_double(comm: &SimpleCommunicator) {
             "rank 0: all_reduce_long_double: NOT EXERCISED: long double layout of this target is not encoded"
         );
     }
+}
+
+/// What rank `r` contributes at index `j` in `nonblocking_collectives`: `1000 * (r + 1) + j`.
+/// Computed in `i64` and narrowed with a check, so an expectation that does not fit fails here
+/// and never wraps.
+fn contribution(r: i32, j: i32) -> i32 {
+    let wide = 1000 * (i64::from(r) + 1) + i64::from(j);
+    i32::try_from(wide).expect("a contribution fits in i32")
+}
+
+/// The sum of `contribution(q, j)` over the ranks `q` in `ranks`, in `i64`, narrowed with a check.
+fn contribution_sum(ranks: std::ops::Range<i32>, j: i32) -> i32 {
+    let wide: i64 = ranks.map(|q| i64::from(contribution(q, j))).sum();
+    i32::try_from(wide).expect("a sum of contributions fits in i32")
+}
+
+/// The exclusive prefix sums of `counts`: the displacements of consecutive blocks.
+fn prefix_displs(counts: &[Count]) -> Vec<Count> {
+    counts
+        .iter()
+        .scan(0, |acc, &c| {
+            let d = *acc;
+            *acc += c;
+            Some(d)
+        })
+        .collect()
+}
+
+/// Runs a raw nonblocking call that writes its request, and returns that request. The request
+/// starts as `MPI_REQUEST_NULL`, so a call that leaves it so did not write the out-handle.
+fn start_request(
+    what: &str,
+    call: impl FnOnce(*mut ffi::MPI_Request) -> c_int,
+) -> ffi::MPI_Request {
+    let mut request = ffi::RSMPI_REQUEST_NULL();
+    check(call(&mut request), what);
+    assert_ne!(
+        request,
+        ffi::RSMPI_REQUEST_NULL(),
+        "{what}: the request was written"
+    );
+    request
+}
+
+/// `MPI_Wait` on a raw request, with the status ignored (a collective request has no
+/// `MPI_SOURCE` or `MPI_TAG`; MPI-4.1 section 6.12), and the request is `MPI_REQUEST_NULL`
+/// afterwards (MPI-4.1 section 3.7.3).
+fn complete_request(what: &str, request: &mut ffi::MPI_Request) {
+    check(
+        unsafe { ffi::MPI_Wait(request, ffi::RSMPI_STATUS_IGNORE()) },
+        &format!("MPI_Wait of {what}"),
+    );
+    assert_eq!(
+        *request,
+        ffi::RSMPI_REQUEST_NULL(),
+        "{what}: the request is MPI_REQUEST_NULL after MPI_Wait"
+    );
+}
+
+/// The nonblocking collectives (`MPI_Ibarrier` ... `MPI_Iexscan`, `MPI_Ireduce_scatter`, the
+/// four `MPI_Ineighbor_*` forms without `w`) and `MPI_Comm_idup`, all of which write a request.
+///
+/// Rank `r` contributes `contribution(r, j) = 1000 * (r + 1) + j` at index `j`, so a wrong
+/// root, a swapped displacement, a wrong count or a stale buffer changes a value; variable
+/// counts are `r + 1` per rank. The safe `immediate_*` methods are used where they exist; the
+/// raw `ffi` calls are `MPI_Ireduce_scatter`, the neighbour forms, the in-place `MPI_Iallreduce`,
+/// the two outstanding requests and `MPI_Comm_idup`. No step asserts progress, overlap or
+/// timing, and every request is completed by `MPI_Wait` before its buffers are read. All ranks
+/// start and complete the requests in the same order (MPI-4.1 section 6.12). No request is made
+/// to fail.
+fn nonblocking_collectives(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    let rank = comm.rank();
+    // The largest index below is about 2 * size^2, which keeps every value of one rank apart
+    // from those of the next (1000 apart).
+    assert!(
+        (1..=16).contains(&size),
+        "nonblocking_collectives: 1 to 16 ranks"
+    );
+    let n = size as usize;
+    let root = size - 1;
+    let int = ffi::RSMPI_INT();
+    let sum = ffi::RSMPI_SUM();
+    let pair = [contribution(rank, 0), contribution(rank, 1)];
+    let var_counts: Vec<Count> = (0..size).map(|q| q + 1).collect();
+    let var_displs = prefix_displs(&var_counts);
+    let var_total = var_counts.iter().sum::<Count>() as usize;
+    let var_send: Vec<i32> = (0..=rank).map(|j| contribution(rank, j)).collect();
+
+    // Ibarrier (safe API).
+    comm.immediate_barrier().wait_without_status();
+
+    // Ibcast from the last rank, not rank 0 (safe API).
+    let mut bcast = if rank == root {
+        vec![
+            contribution(root, 0),
+            contribution(root, 1),
+            contribution(root, 2),
+        ]
+    } else {
+        vec![-1; 3]
+    };
+    mpi::request::scope(|scope| {
+        comm.process_at_rank(root)
+            .immediate_broadcast_into(scope, &mut bcast[..])
+            .wait_without_status();
+    });
+    assert_eq!(
+        bcast,
+        [
+            contribution(root, 0),
+            contribution(root, 1),
+            contribution(root, 2)
+        ],
+        "Ibcast from the last rank"
+    );
+
+    // Igather to the last rank (safe API).
+    let mut gathered = vec![-1; 2 * n];
+    mpi::request::scope(|scope| {
+        let process = comm.process_at_rank(root);
+        if rank == root {
+            process
+                .immediate_gather_into_root(scope, &pair[..], &mut gathered[..])
+                .wait_without_status();
+        } else {
+            process
+                .immediate_gather_into(scope, &pair[..])
+                .wait_without_status();
+        }
+    });
+    if rank == root {
+        let expected: Vec<i32> = (0..size)
+            .flat_map(|q| [contribution(q, 0), contribution(q, 1)])
+            .collect();
+        assert_eq!(gathered, expected, "Igather");
+    }
+
+    // Igatherv to the last rank: counts `r + 1`, displacements not uniform (safe API).
+    let mut gathered = vec![-1; var_total];
+    {
+        let mut part = PartitionMut::new(&mut gathered[..], &var_counts[..], &var_displs[..]);
+        mpi::request::scope(|scope| {
+            let process = comm.process_at_rank(root);
+            if rank == root {
+                process
+                    .immediate_gather_varcount_into_root(scope, &var_send[..], &mut part)
+                    .wait_without_status();
+            } else {
+                process
+                    .immediate_gather_varcount_into(scope, &var_send[..])
+                    .wait_without_status();
+            }
+        });
+    }
+    if rank == root {
+        let expected: Vec<i32> = (0..size)
+            .flat_map(|q| (0..=q).map(move |j| contribution(q, j)))
+            .collect();
+        assert_eq!(gathered, expected, "Igatherv");
+    }
+
+    // Iscatter from the last rank: the root's value at flat index `2 * q + j` goes to rank `q`.
+    let scatter_send: Vec<i32> = (0..2 * size).map(|i| contribution(root, i)).collect();
+    let mut scattered = [-1; 2];
+    mpi::request::scope(|scope| {
+        let process = comm.process_at_rank(root);
+        if rank == root {
+            process
+                .immediate_scatter_into_root(scope, &scatter_send[..], &mut scattered[..])
+                .wait_without_status();
+        } else {
+            process
+                .immediate_scatter_into(scope, &mut scattered[..])
+                .wait_without_status();
+        }
+    });
+    assert_eq!(
+        scattered,
+        [
+            contribution(root, 2 * rank),
+            contribution(root, 2 * rank + 1)
+        ],
+        "Iscatter"
+    );
+
+    // Iscatterv from the last rank: rank `q` receives `q + 1` values from displacement
+    // `q * (q + 1) / 2`.
+    let scatterv_send: Vec<i32> = (0..var_total as i32)
+        .map(|i| contribution(root, i))
+        .collect();
+    let scatterv_part = Partition::new(&scatterv_send[..], &var_counts[..], &var_displs[..]);
+    let mut scattered = vec![-1; rank as usize + 1];
+    mpi::request::scope(|scope| {
+        let process = comm.process_at_rank(root);
+        if rank == root {
+            process
+                .immediate_scatter_varcount_into_root(scope, &scatterv_part, &mut scattered[..])
+                .wait_without_status();
+        } else {
+            process
+                .immediate_scatter_varcount_into(scope, &mut scattered[..])
+                .wait_without_status();
+        }
+    });
+    let expected: Vec<i32> = (0..=rank)
+        .map(|j| contribution(root, var_displs[rank as usize] + j))
+        .collect();
+    assert_eq!(scattered, expected, "Iscatterv");
+
+    // Iallgather and Iallgatherv (safe API).
+    let mut recv = vec![-1; 2 * n];
+    mpi::request::scope(|scope| {
+        comm.immediate_all_gather_into(scope, &pair[..], &mut recv[..])
+            .wait_without_status();
+    });
+    let expected: Vec<i32> = (0..size)
+        .flat_map(|q| [contribution(q, 0), contribution(q, 1)])
+        .collect();
+    assert_eq!(recv, expected, "Iallgather");
+    let mut recv = vec![-1; var_total];
+    {
+        let mut part = PartitionMut::new(&mut recv[..], &var_counts[..], &var_displs[..]);
+        mpi::request::scope(|scope| {
+            comm.immediate_all_gather_varcount_into(scope, &var_send[..], &mut part)
+                .wait_without_status();
+        });
+    }
+    let expected: Vec<i32> = (0..size)
+        .flat_map(|q| (0..=q).map(move |j| contribution(q, j)))
+        .collect();
+    assert_eq!(recv, expected, "Iallgatherv");
+
+    // Ialltoall: rank `r` sends flat index `2 * p + j` to rank `p`.
+    let send: Vec<i32> = (0..2 * size).map(|i| contribution(rank, i)).collect();
+    let mut recv = vec![-1; 2 * n];
+    mpi::request::scope(|scope| {
+        comm.immediate_all_to_all_into(scope, &send[..], &mut recv[..])
+            .wait_without_status();
+    });
+    let expected: Vec<i32> = (0..size)
+        .flat_map(|q| [contribution(q, 2 * rank), contribution(q, 2 * rank + 1)])
+        .collect();
+    assert_eq!(recv, expected, "Ialltoall");
+
+    // Ialltoallv: `(r + 1) + p` values from rank `r` to rank `p`, at the displacements of the
+    // prefix sums on each side.
+    let count = |from: i32, to: i32| (from + 1) + to;
+    let send_counts: Vec<Count> = (0..size).map(|p| count(rank, p)).collect();
+    let send_displs = prefix_displs(&send_counts);
+    let send: Vec<i32> = (0..send_counts.iter().sum::<Count>())
+        .map(|i| contribution(rank, i))
+        .collect();
+    let recv_counts: Vec<Count> = (0..size).map(|q| count(q, rank)).collect();
+    let recv_displs = prefix_displs(&recv_counts);
+    let mut recv = vec![-1; recv_counts.iter().sum::<Count>() as usize];
+    {
+        let send_part = Partition::new(&send[..], &send_counts[..], &send_displs[..]);
+        let mut recv_part = PartitionMut::new(&mut recv[..], &recv_counts[..], &recv_displs[..]);
+        mpi::request::scope(|scope| {
+            comm.immediate_all_to_all_varcount_into(scope, &send_part, &mut recv_part)
+                .wait_without_status();
+        });
+    }
+    // What `q` sent to this rank starts at `q`'s displacement for this rank: the sum of
+    // `count(q, p)` over `p < rank`.
+    let expected: Vec<i32> = (0..size)
+        .flat_map(|q| {
+            let start: i32 = (0..rank).map(|p| count(q, p)).sum();
+            (0..count(q, rank)).map(move |k| contribution(q, start + k))
+        })
+        .collect();
+    assert_eq!(recv, expected, "Ialltoallv");
+
+    // Iallreduce(SUM) (safe API) and Iallreduce with MPI_IN_PLACE (raw).
+    let expected = [contribution_sum(0..size, 0), contribution_sum(0..size, 1)];
+    let mut recv = [-1; 2];
+    mpi::request::scope(|scope| {
+        comm.immediate_all_reduce_into(scope, &pair[..], &mut recv[..], SystemOperation::sum())
+            .wait_without_status();
+    });
+    assert_eq!(recv, expected, "Iallreduce");
+    let mut buf = pair;
+    let mut request = start_request("MPI_Iallreduce in place", |request| unsafe {
+        ffi::MPI_Iallreduce(
+            ffi::RSMPI_IN_PLACE(),
+            buf.as_mut_ptr().cast(),
+            2,
+            int,
+            sum,
+            comm.as_raw(),
+            request,
+        )
+    });
+    complete_request("Iallreduce in place", &mut request);
+    assert_eq!(buf, expected, "Iallreduce in place");
+
+    // Ireduce(MAX) to the last rank: its result is the last rank's contribution (safe API).
+    let mut reduced = [-1; 2];
+    mpi::request::scope(|scope| {
+        let process = comm.process_at_rank(root);
+        if rank == root {
+            process
+                .immediate_reduce_into_root(
+                    scope,
+                    &pair[..],
+                    &mut reduced[..],
+                    SystemOperation::max(),
+                )
+                .wait_without_status();
+        } else {
+            process
+                .immediate_reduce_into(scope, &pair[..], SystemOperation::max())
+                .wait_without_status();
+        }
+    });
+    if rank == root {
+        assert_eq!(
+            reduced,
+            [contribution(root, 0), contribution(root, 1)],
+            "Ireduce(MAX)"
+        );
+    }
+
+    // Iscan(SUM) and Iexscan(SUM) (safe API). Rank 0's result of the exclusive scan is
+    // undefined (MPI-4.1 section 6.11.2) and is not checked.
+    let mut scanned = [-1; 2];
+    mpi::request::scope(|scope| {
+        comm.immediate_scan_into(scope, &pair[..], &mut scanned[..], SystemOperation::sum())
+            .wait_without_status();
+    });
+    assert_eq!(
+        scanned,
+        [
+            contribution_sum(0..rank + 1, 0),
+            contribution_sum(0..rank + 1, 1)
+        ],
+        "Iscan(SUM)"
+    );
+    let mut scanned = [-1; 2];
+    mpi::request::scope(|scope| {
+        comm.immediate_exclusive_scan_into(
+            scope,
+            &pair[..],
+            &mut scanned[..],
+            SystemOperation::sum(),
+        )
+        .wait_without_status();
+    });
+    if rank > 0 {
+        assert_eq!(
+            scanned,
+            [contribution_sum(0..rank, 0), contribution_sum(0..rank, 1)],
+            "Iexscan(SUM)"
+        );
+    }
+
+    // Ireduce_scatter_block(SUM): rank `p` gets the sum over ranks of indices `2 * p + j`.
+    let send: Vec<i32> = (0..2 * size).map(|i| contribution(rank, i)).collect();
+    let mut recv = [-1; 2];
+    mpi::request::scope(|scope| {
+        comm.immediate_reduce_scatter_block_into(
+            scope,
+            &send[..],
+            &mut recv[..],
+            SystemOperation::sum(),
+        )
+        .wait_without_status();
+    });
+    assert_eq!(
+        recv,
+        [
+            contribution_sum(0..size, 2 * rank),
+            contribution_sum(0..size, 2 * rank + 1)
+        ],
+        "Ireduce_scatter_block(SUM)"
+    );
+
+    // Ireduce_scatter(SUM) (raw; no safe method): `recvcounts[r] = r + 1`.
+    let send: Vec<i32> = (0..var_total as i32)
+        .map(|i| contribution(rank, i))
+        .collect();
+    let mut recv = vec![-1; rank as usize + 1];
+    let mut request = start_request("MPI_Ireduce_scatter", |request| unsafe {
+        ffi::MPI_Ireduce_scatter(
+            send.as_ptr().cast(),
+            recv.as_mut_ptr().cast(),
+            var_counts.as_ptr(),
+            int,
+            sum,
+            comm.as_raw(),
+            request,
+        )
+    });
+    complete_request("Ireduce_scatter", &mut request);
+    let expected: Vec<i32> = (0..=rank)
+        .map(|k| contribution_sum(0..size, var_displs[rank as usize] + k))
+        .collect();
+    assert_eq!(recv, expected, "Ireduce_scatter(SUM)");
+
+    // The neighbour forms (raw), on a ring from MPI_Dist_graph_create_adjacent: one source and
+    // one destination per rank (at 2 ranks they are the same rank).
+    let prev = (rank + size - 1) % size;
+    let next = (rank + 1) % size;
+    let mut graph = ffi::RSMPI_COMM_NULL();
+    check(
+        unsafe {
+            ffi::MPI_Dist_graph_create_adjacent(
+                comm.as_raw(),
+                1,
+                &prev,
+                ffi::RSMPI_UNWEIGHTED(),
+                1,
+                &next,
+                ffi::RSMPI_UNWEIGHTED(),
+                ffi::RSMPI_INFO_NULL(),
+                0,
+                &mut graph,
+            )
+        },
+        "MPI_Dist_graph_create_adjacent",
+    );
+    assert_ne!(graph, ffi::RSMPI_COMM_NULL(), "a ring communicator");
+
+    // Ineighbor_allgather: the one source's pair arrives.
+    let mut recv = [-1; 2];
+    let mut request = start_request("MPI_Ineighbor_allgather", |request| unsafe {
+        ffi::MPI_Ineighbor_allgather(
+            pair.as_ptr().cast(),
+            2,
+            int,
+            recv.as_mut_ptr().cast(),
+            2,
+            int,
+            graph,
+            request,
+        )
+    });
+    complete_request("Ineighbor_allgather", &mut request);
+    assert_eq!(
+        recv,
+        [contribution(prev, 0), contribution(prev, 1)],
+        "Ineighbor_allgather"
+    );
+
+    // Ineighbor_allgatherv: the source sends `prev + 1` values, received at displacement 2
+    // (the two entries before it stay untouched).
+    let recv_counts = [prev + 1];
+    let recv_displs = [2];
+    let mut recv = vec![-1; 2 + prev as usize + 1];
+    let mut request = start_request("MPI_Ineighbor_allgatherv", |request| unsafe {
+        ffi::MPI_Ineighbor_allgatherv(
+            var_send.as_ptr().cast(),
+            rank + 1,
+            int,
+            recv.as_mut_ptr().cast(),
+            recv_counts.as_ptr(),
+            recv_displs.as_ptr(),
+            int,
+            graph,
+            request,
+        )
+    });
+    complete_request("Ineighbor_allgatherv", &mut request);
+    let mut expected = vec![-1, -1];
+    expected.extend((0..=prev).map(|j| contribution(prev, j)));
+    assert_eq!(recv, expected, "Ineighbor_allgatherv");
+
+    // Ineighbor_alltoall: the one destination gets the pair, shifted by 10 so that the values
+    // differ from the allgather's.
+    let send = [contribution(rank, 10), contribution(rank, 11)];
+    let mut recv = [-1; 2];
+    let mut request = start_request("MPI_Ineighbor_alltoall", |request| unsafe {
+        ffi::MPI_Ineighbor_alltoall(
+            send.as_ptr().cast(),
+            2,
+            int,
+            recv.as_mut_ptr().cast(),
+            2,
+            int,
+            graph,
+            request,
+        )
+    });
+    complete_request("Ineighbor_alltoall", &mut request);
+    assert_eq!(
+        recv,
+        [contribution(prev, 10), contribution(prev, 11)],
+        "Ineighbor_alltoall"
+    );
+
+    // Ineighbor_alltoallv: `rank + 2` values sent from displacement 1, `prev + 2` values
+    // received at displacement 3; the entries outside those blocks stay untouched.
+    let mut send = vec![-1; 1 + rank as usize + 2];
+    for j in 0..rank + 2 {
+        send[1 + j as usize] = contribution(rank, j);
+    }
+    let (send_counts, send_displs) = ([rank + 2], [1]);
+    let (recv_counts, recv_displs) = ([prev + 2], [3]);
+    let mut recv = vec![-1; 3 + prev as usize + 2];
+    let mut request = start_request("MPI_Ineighbor_alltoallv", |request| unsafe {
+        ffi::MPI_Ineighbor_alltoallv(
+            send.as_ptr().cast(),
+            send_counts.as_ptr(),
+            send_displs.as_ptr(),
+            int,
+            recv.as_mut_ptr().cast(),
+            recv_counts.as_ptr(),
+            recv_displs.as_ptr(),
+            int,
+            graph,
+            request,
+        )
+    });
+    complete_request("Ineighbor_alltoallv", &mut request);
+    let mut expected = vec![-1; 3];
+    expected.extend((0..prev + 2).map(|j| contribution(prev, j)));
+    assert_eq!(recv, expected, "Ineighbor_alltoallv");
+    check(unsafe { ffi::MPI_Comm_free(&mut graph) }, "MPI_Comm_free");
+    assert_eq!(graph, ffi::RSMPI_COMM_NULL(), "the ring is freed");
+
+    // Two outstanding requests, completed in the opposite order: both handles are distinct and
+    // each was copied to its own variable.
+    let mut sums = [-1; 2];
+    let mut announced = if rank == root {
+        vec![contribution(root, 50), contribution(root, 51)]
+    } else {
+        vec![-1; 2]
+    };
+    let mut sum_request = start_request("MPI_Iallreduce", |request| unsafe {
+        ffi::MPI_Iallreduce(
+            pair.as_ptr().cast(),
+            sums.as_mut_ptr().cast(),
+            2,
+            int,
+            sum,
+            comm.as_raw(),
+            request,
+        )
+    });
+    let mut bcast_request = start_request("MPI_Ibcast", |request| unsafe {
+        ffi::MPI_Ibcast(
+            announced.as_mut_ptr().cast(),
+            2,
+            int,
+            root,
+            comm.as_raw(),
+            request,
+        )
+    });
+    assert_ne!(sum_request, bcast_request, "two distinct requests");
+    complete_request("the second request (Ibcast)", &mut bcast_request);
+    assert_eq!(
+        announced,
+        [contribution(root, 50), contribution(root, 51)],
+        "Ibcast completed first"
+    );
+    complete_request("the first request (Iallreduce)", &mut sum_request);
+    assert_eq!(
+        sums,
+        [contribution_sum(0..size, 0), contribution_sum(0..size, 1)],
+        "Iallreduce completed second"
+    );
+
+    // MPI_Ibarrier through the raw call: the request is MPI_REQUEST_NULL after MPI_Wait
+    // (checked by `complete_request`).
+    let mut request = start_request("MPI_Ibarrier", |request| unsafe {
+        ffi::MPI_Ibarrier(comm.as_raw(), request)
+    });
+    complete_request("Ibarrier", &mut request);
+
+    // MPI_Comm_idup: the new communicator is not touched before MPI_Wait (MPI-4.1 section
+    // 7.4.2); afterwards it is congruent to the old one and collectives run on it.
+    let mut duplicate = ffi::RSMPI_COMM_NULL();
+    let mut request = start_request("MPI_Comm_idup", |request| unsafe {
+        ffi::MPI_Comm_idup(comm.as_raw(), &mut duplicate, request)
+    });
+    complete_request("Comm_idup", &mut request);
+    assert_ne!(
+        duplicate,
+        ffi::RSMPI_COMM_NULL(),
+        "Comm_idup wrote a communicator"
+    );
+    let mut relation = -1;
+    check(
+        unsafe { ffi::MPI_Comm_compare(comm.as_raw(), duplicate, &mut relation) },
+        "MPI_Comm_compare",
+    );
+    assert_eq!(
+        relation,
+        ffi::RSMPI_CONGRUENT(),
+        "the duplicate is congruent"
+    );
+    let mut total = -1;
+    check(
+        unsafe {
+            ffi::MPI_Allreduce(
+                (&pair[0] as *const i32).cast(),
+                (&mut total as *mut i32).cast(),
+                1,
+                int,
+                sum,
+                duplicate,
+            )
+        },
+        "MPI_Allreduce on the duplicate",
+    );
+    assert_eq!(
+        total,
+        contribution_sum(0..size, 0),
+        "an Allreduce over the duplicate"
+    );
+    check(
+        unsafe { ffi::MPI_Comm_free(&mut duplicate) },
+        "MPI_Comm_free of the duplicate",
+    );
+    assert_eq!(duplicate, ffi::RSMPI_COMM_NULL(), "the duplicate is freed");
 }

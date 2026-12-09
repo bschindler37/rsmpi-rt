@@ -82,6 +82,12 @@ element whatever the return code is, like `MPI_Wait`; the pointer families pass 
 scratch arrays use one helper (`Scratch` in `functions.rs`): an array of up to 16 requests or 16 statuses (one
 32-byte slot each, the size of the largest family's status) lives in an inline buffer and a longer one on the heap,
 so the polling loops of `MPI_Waitany` and `MPI_Testsome` do not allocate for a small array.
+The nonblocking collectives and `MPI_Comm_idup` (scenario `nonblocking_collectives`) are generated the same way: the
+16 `MPI_I*` collectives and the four `MPI_Ineighbor_*` forms without `w` have `request` as their only `ho` entry, and
+`MPI_Comm_idup` has `newcomm` and `request`. Both families publish `newcomm` before the call returns (MPICH in its
+generated binding, Open MPI in `ompi_comm_idup_internal`), so the MPICH arm's slot copy is correct; the communicator
+may be used only after the request completed (MPI-4.1 section 7.4.2). `MPI_Ialltoallw` and `MPI_Ineighbor_alltoallw`
+stay stubs: their datatype arrays need the handle-array path.
 Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers that are not in
 `STATUS_OUT`, single-handle out-pointers that are not in the `OUT_HANDLE_KINDS` table, `MPI_Fint` or an `MPI_File` that is not in
 `FILE_NAMES`, or are `MPIX_*` extensions (a missing

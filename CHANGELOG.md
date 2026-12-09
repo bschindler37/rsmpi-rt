@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the nonblocking collectives that take plain buffers: the sixteen `MPI_I*` collectives
+(`MPI_Ibarrier`, `_Ibcast`, `_Igather`, `_Igatherv`, `_Iscatter`, `_Iscatterv`, `_Iallgather`, `_Iallgatherv`,
+`_Ialltoall`, `_Ialltoallv`, `_Ireduce`, `_Iallreduce`, `_Ireduce_scatter_block`, `_Ireduce_scatter`, `_Iscan`,
+`_Iexscan`), `MPI_Ineighbor_allgather`, `_allgatherv`, `_alltoall` and `_alltoallv`, and `MPI_Comm_idup`. All are
+generated: `request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only when the call succeeded, and
+`MPI_Comm_idup` has `newcomm` as a second `ho` entry (both library families set it before the call returns, and
+the communicator is usable only after the request completed). The new scenario `nonblocking_collectives` reaches
+every one of them, through the safe `immediate_*` methods where they exist, and starts each request in the same
+order on every rank. `MPI_Ialltoallw` and `MPI_Ineighbor_alltoallw` stay stubs: their datatype arrays need the
+handle-array path, which comes with the derived-datatype work.
+
 `mpi-native-sys` generates `MPI_Recv` and `MPI_Mprobe`; both were hand-written before the generic `s` and `ho` kinds
 existed. They are entries of `STATUS_OUT` (and, for the `message` of `MPI_Mprobe`, of `OUT_HANDLE_KINDS`), and
 `is_generated` now opens a name that is in both tables. Behaviour changes only after a failed call: the status is read

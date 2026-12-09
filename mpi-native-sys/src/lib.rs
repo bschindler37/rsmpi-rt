@@ -186,14 +186,18 @@ mod tests {
             // The ops of one-sided accumulate stay stubs (windows are not carried).
             "REPLACE_fn" => RSMPI_REPLACE_fn(),
             "NO_OP_fn" => RSMPI_NO_OP_fn(),
-            "Iallreduce" => MPI_Iallreduce(
-                std::ptr::null(), std::ptr::null_mut(), 0, 0, 0, 0, std::ptr::null_mut(),
+            // The nonblocking collectives are carried except the `w` forms, whose datatype arrays
+            // need the handle-array path (neighbours of `MPI_Ialltoallv` and
+            // `MPI_Ineighbor_alltoallv`).
+            "Ialltoallw" => MPI_Ialltoallw(
+                std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(),
+                std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0,
+                std::ptr::null_mut(),
             ),
-            // Neighbours of `MPI_Bcast`.
-            "Ibcast" => MPI_Ibcast(std::ptr::null_mut(), 0, 0, 0, 0, std::ptr::null_mut()),
-            // Neighbours of `MPI_Allgather`.
-            "Iallgather" => MPI_Iallgather(
-                std::ptr::null(), 0, 0, std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut(),
+            "Ineighbor_alltoallw" => MPI_Ineighbor_alltoallw(
+                std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(),
+                std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0,
+                std::ptr::null_mut(),
             ),
             // Neighbours of `MPI_Wait` and `MPI_Test`: the calls that free or cancel a request
             // and the persistent starts stay stubs.
@@ -204,10 +208,6 @@ mod tests {
             "Alltoallw" => MPI_Alltoallw(
                 std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(),
                 std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0,
-            ),
-            "Ialltoallv" => MPI_Ialltoallv(
-                std::ptr::null(), std::ptr::null(), std::ptr::null(), 0, std::ptr::null_mut(),
-                std::ptr::null(), std::ptr::null(), 0, 0, std::ptr::null_mut(),
             ),
         };
         for (name, call) in cases {

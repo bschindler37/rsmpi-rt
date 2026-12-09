@@ -147,14 +147,6 @@ pub unsafe fn MPI_Comm_get_info(comm: MPI_Comm, info: *mut MPI_Info) -> c_int {
     crate::stub("MPI_Comm_get_info")
 }
 
-pub unsafe fn MPI_Comm_idup(
-    comm: MPI_Comm,
-    newcomm: *mut MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Comm_idup")
-}
-
 pub unsafe fn MPI_Comm_join(fd: c_int, intercomm: *mut MPI_Comm) -> c_int {
     crate::stub("MPI_Comm_join")
 }
@@ -586,73 +578,6 @@ pub unsafe fn MPI_Group_union(
     crate::stub("MPI_Group_union")
 }
 
-pub unsafe fn MPI_Iallgather(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Iallgather")
-}
-
-pub unsafe fn MPI_Iallgatherv(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    displs: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Iallgatherv")
-}
-
-pub unsafe fn MPI_Iallreduce(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Iallreduce")
-}
-
-pub unsafe fn MPI_Ialltoall(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ialltoall")
-}
-
-pub unsafe fn MPI_Ialltoallv(
-    sendbuf: *const c_void,
-    sendcounts: *const c_int,
-    sdispls: *const c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    rdispls: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ialltoallv")
-}
-
 pub unsafe fn MPI_Ialltoallw(
     sendbuf: *const c_void,
     sendcounts: *const c_int,
@@ -668,21 +593,6 @@ pub unsafe fn MPI_Ialltoallw(
     crate::stub("MPI_Ialltoallw")
 }
 
-pub unsafe fn MPI_Ibarrier(comm: MPI_Comm, request: *mut MPI_Request) -> c_int {
-    crate::stub("MPI_Ibarrier")
-}
-
-pub unsafe fn MPI_Ibcast(
-    buffer: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ibcast")
-}
-
 pub unsafe fn MPI_Ibsend(
     buf: *const c_void,
     count: c_int,
@@ -695,47 +605,6 @@ pub unsafe fn MPI_Ibsend(
     crate::stub("MPI_Ibsend")
 }
 
-pub unsafe fn MPI_Iexscan(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Iexscan")
-}
-
-pub unsafe fn MPI_Igather(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Igather")
-}
-
-pub unsafe fn MPI_Igatherv(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    displs: *const c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Igatherv")
-}
-
 pub unsafe fn MPI_Imrecv(
     buf: *mut c_void,
     count: c_int,
@@ -744,61 +613,6 @@ pub unsafe fn MPI_Imrecv(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_Imrecv")
-}
-
-pub unsafe fn MPI_Ineighbor_allgather(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ineighbor_allgather")
-}
-
-pub unsafe fn MPI_Ineighbor_allgatherv(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    displs: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ineighbor_allgatherv")
-}
-
-pub unsafe fn MPI_Ineighbor_alltoall(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    senddtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ineighbor_alltoall")
-}
-
-pub unsafe fn MPI_Ineighbor_alltoallv(
-    sendbuf: *const c_void,
-    sendcounts: *const c_int,
-    sdispls: *const c_int,
-    senddtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    rdispls: *const c_int,
-    recvtype: MPI_Datatype,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ineighbor_alltoallv")
 }
 
 pub unsafe fn MPI_Ineighbor_alltoallw(
@@ -847,43 +661,6 @@ pub unsafe fn MPI_Intercomm_merge(
     crate::stub("MPI_Intercomm_merge")
 }
 
-pub unsafe fn MPI_Ireduce(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    root: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ireduce")
-}
-
-pub unsafe fn MPI_Ireduce_scatter(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    recvcounts: *const c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ireduce_scatter")
-}
-
-pub unsafe fn MPI_Ireduce_scatter_block(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ireduce_scatter_block")
-}
-
 pub unsafe fn MPI_Irsend(
     buf: *const c_void,
     count: c_int,
@@ -894,47 +671,6 @@ pub unsafe fn MPI_Irsend(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_Irsend")
-}
-
-pub unsafe fn MPI_Iscan(
-    sendbuf: *const c_void,
-    recvbuf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    op: MPI_Op,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Iscan")
-}
-
-pub unsafe fn MPI_Iscatter(
-    sendbuf: *const c_void,
-    sendcount: c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Iscatter")
-}
-
-pub unsafe fn MPI_Iscatterv(
-    sendbuf: *const c_void,
-    sendcounts: *const c_int,
-    displs: *const c_int,
-    sendtype: MPI_Datatype,
-    recvbuf: *mut c_void,
-    recvcount: c_int,
-    recvtype: MPI_Datatype,
-    root: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Iscatterv")
 }
 
 pub unsafe fn MPI_Message_c2f(message: MPI_Message) -> MPI_Fint {
