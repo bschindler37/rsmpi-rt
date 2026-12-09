@@ -34,8 +34,18 @@ MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of
 `gen/classify_stubs.py` (`MPI_Probe`, `MPI_Sendrecv`, `MPI_Sendrecv_replace`), each listed with the
 scenario that tests it; a name is added there together with its test. `MPI_Improbe` is hand-written,
 because its read-back and its `MPI_Message` out-handle depend on `flag`. Every other `MPI_Status` name
-(single requests, status arrays, MPI-IO reads and writes, `MPI_Status_set_*`, the Fortran conversions)
+(status arrays, MPI-IO reads and writes, `MPI_Status_set_*`, the Fortran conversions)
 stays a stub with the reason in `coverage.md`.
+The request calls are carried one by one (scenario `requests`): `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` are
+generated, with `request` as an `ho` entry of `OUT_HANDLE_KINDS` (it is the only out-handle, and it exists only
+when the call succeeded). `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` are hand-written, because the
+read-back of `MPI_Test` and `MPI_Request_get_status` depends on `flag` and the request of `MPI_Wait` and `MPI_Test`
+is in/out. In the MPICH arm that request goes through a `c_int` slot that starts from the caller's handle and is
+copied back **whatever the return code is**, which matches the pointer families (they pass the caller's pointer
+through, so the caller sees whatever the library wrote); this differs from `ho`/`hio`, whose slot is copied only
+when the call returned 0. What a library leaves in the request after a failed completion is not defined by the
+standard, so that branch is reasoned and no test asserts it. `MPI_Request_get_status` takes the request by value
+and does not free it.
 Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers that are not in
 `STATUS_OUT`, single-handle out-pointers that are not in the `OUT_HANDLE_KINDS` table, `MPI_Fint` or an `MPI_File` that is not in
 `FILE_NAMES`, or are `MPIX_*` extensions (a missing

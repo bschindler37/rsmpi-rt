@@ -100,6 +100,12 @@ OUT_HANDLE_KINDS = {
     "MPI_File_get_info": {"info_used": "ho"},
     "MPI_File_get_view": {"etype": "ho", "filetype": "ho"},
     "MPI_File_get_errhandler": {"errhandler": "ho"},
+    # Request producers (scenario `requests`). The request is the only out-handle, written only
+    # when the call succeeded: on failure no request exists. `MPI_Wait` and `MPI_Test` take the
+    # request in and out and are hand-written (`functions.rs`).
+    "MPI_Isend": {"request": "ho"},
+    "MPI_Irecv": {"request": "ho"},
+    "MPI_Issend": {"request": "ho"},
 }
 
 # The `status-out` names the generator opens, each with the scenario of `tests/native_collectives.rs`

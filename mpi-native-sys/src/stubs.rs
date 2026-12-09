@@ -931,18 +931,6 @@ pub unsafe fn MPI_Intercomm_merge(
     crate::stub("MPI_Intercomm_merge")
 }
 
-pub unsafe fn MPI_Irecv(
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    source: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Irecv")
-}
-
 pub unsafe fn MPI_Ireduce(
     sendbuf: *const c_void,
     recvbuf: *mut c_void,
@@ -1033,30 +1021,6 @@ pub unsafe fn MPI_Iscatterv(
     crate::stub("MPI_Iscatterv")
 }
 
-pub unsafe fn MPI_Isend(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Isend")
-}
-
-pub unsafe fn MPI_Issend(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Issend")
-}
-
 pub unsafe fn MPI_Message_c2f(message: MPI_Message) -> MPI_Fint {
     crate::stub("MPI_Message_c2f")
 }
@@ -1142,14 +1106,6 @@ pub unsafe fn MPI_Request_f2c(request: MPI_Fint) -> MPI_Request {
 
 pub unsafe fn MPI_Request_free(request: *mut MPI_Request) -> c_int {
     crate::stub("MPI_Request_free")
-}
-
-pub unsafe fn MPI_Request_get_status(
-    request: MPI_Request,
-    flag: *mut c_int,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Request_get_status")
 }
 
 pub unsafe fn MPI_Rget(
@@ -1268,14 +1224,6 @@ pub unsafe fn MPI_Status_set_elements_x(
     count: MPI_Count,
 ) -> c_int {
     crate::stub("MPI_Status_set_elements_x")
-}
-
-pub unsafe fn MPI_Test(
-    request: *mut MPI_Request,
-    flag: *mut c_int,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Test")
 }
 
 pub unsafe fn MPI_Testall(
@@ -1490,10 +1438,6 @@ pub unsafe fn MPI_Type_vector(
     newtype: *mut MPI_Datatype,
 ) -> c_int {
     crate::stub("MPI_Type_vector")
-}
-
-pub unsafe fn MPI_Wait(request: *mut MPI_Request, status: *mut MPI_Status) -> c_int {
-    crate::stub("MPI_Wait")
 }
 
 pub unsafe fn MPI_Waitall(

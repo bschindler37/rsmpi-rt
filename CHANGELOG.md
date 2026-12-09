@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the single-request calls: `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` (generated;
+`request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only when the call succeeded, because on failure no
+request exists) and `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` (hand-written). The status is read back
+when `MPI_Wait` returns 0 and when `MPI_Test` or `MPI_Request_get_status` returns 0 with `flag != 0`;
+`MPI_Request_get_status` takes the request by value and leaves it active. The request of `MPI_Wait` and
+`MPI_Test` is written back **whatever the return code is**: the pointer families pass the caller's pointer
+through, and the MPICH arm copies its `c_int` slot (which starts from the caller's handle) back
+unconditionally to match. That differs from `ho`/`hio`, which copy only on success; the branch for a nonzero
+return code is reasoned, not shown by a test, because the standard does not say what the request is after a
+failed completion. The new `requests` scenario exercises all six, through the safe layer where it exists. Still
+stubs: the status-array calls (`MPI_Waitall` and the others), `MPI_Request_free`, `MPI_Cancel` and the
+persistent requests.
+
 The `mpi_io` scenario of `tests/native_collectives.rs` checks `MPI_File_preallocate` on each rank's
 own file over `MPI_COMM_SELF` instead of on the shared file
 ([#42](https://github.com/tensor4all/rsmpi-rt/issues/42)). Open MPI's ompio reads the file size on
