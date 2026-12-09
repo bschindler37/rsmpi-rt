@@ -1,0 +1,80 @@
+# Throwaway (wah-* branches of the fork only): is the MPI_Waitall hang of the status_arrays
+# scenario on the ubuntu-24.04 Open MPI leg in the library or in rsmpi-rt's wrapper?
+# Job `c`: the scenario in plain C (wah/wah.c), four step-6 variants, all four legs.
+# Job `rust`: the Rust scenario binary of this ref as the same-day positive control.
+name: wah repro
+
+on:
+  push:
+    branches: ['wah-*']
+  workflow_dispatch:
+
+env:
+  OMPI_MCA_rmaps_base_oversubscribe: "1"
+  PRTE_MCA_rmaps_default_mapping_policy: ":oversubscribe"
+  DEBUGINFOD_URLS: https://debuginfod.ubuntu.com
+
+jobs:
+  c:
+    name: C ${{ matrix.variant }} (${{ matrix.leg.image }}, ${{ matrix.leg.pkg }})
+    runs-on: ${{ matrix.leg.image }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [plain, gs, bar, ta]
+        leg:
+          - {image: ubuntu-24.04, pkg: libopenmpi-dev, cc: mpicc.openmpi, launcher: mpiexec, scale: 1}
+          - {image: ubuntu-26.04, pkg: libopenmpi-dev, cc: mpicc.openmpi, launcher: mpiexec, scale: 1}
+          - {image: ubuntu-26.04, pkg: libmpich-dev, cc: mpicc.mpich, launcher: mpiexec, scale: 1}
+          - {image: ubuntu-24.04, pkg: libmpich-dev, cc: mpicc.mpich, launcher: ci/mpiexec-via-openmpi.sh, extra: openmpi-bin, ucx: "self,sm,tcp", scale: 3}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MPI and gdb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.leg.pkg }} ${{ matrix.leg.extra }} gdb
+          . /etc/os-release; echo "image: ${PRETTY_NAME}"
+          dpkg-query -W -f='${Package} ${Version}\n' ${{ matrix.leg.pkg }} 'libmpich12' 'libopenmpi3*' 'openmpi-bin' gdb 2>/dev/null || true
+          echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
+      - name: Build
+        run: ${{ matrix.leg.cc }} -O0 -g -Wall -o wah-bin wah/wah.c
+      - name: Loop
+        env:
+          MPIEXEC: ${{ matrix.leg.launcher }}
+          UCX_TLS_OF_THE_LEG: ${{ matrix.leg.ucx }}
+        run: |
+          if [ -n "${UCX_TLS_OF_THE_LEG}" ]; then export UCX_TLS="${UCX_TLS_OF_THE_LEG}"; fi
+          case ${{ matrix.variant }} in plain|ta) it=150 ;; bar) it=80 ;; gs) it=40 ;; esac
+          it=$((it / ${{ matrix.leg.scale }}))
+          wah/loop.sh "C-${{ matrix.variant }}-${{ matrix.leg.image }}-${{ matrix.leg.pkg }}" "${it}" 20 2 ./wah-bin ${{ matrix.variant }}
+
+  rust:
+    name: Rust ${{ matrix.variant }} (ubuntu-24.04, libopenmpi-dev)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {variant: plain, iters: 40}
+          - {variant: gs, iters: 8}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install MPI and gdb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopenmpi-dev gdb jq
+          dpkg-query -W -f='${Package} ${Version}\n' libopenmpi-dev 'libopenmpi3*' openmpi-bin gdb 2>/dev/null || true
+          echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
+      - name: Build
+        run: |
+          bin=$(cargo test --no-default-features --features mpi-native-sys-backend --test native_collectives --no-run --message-format=json |
+            jq -r 'select(.reason == "compiler-artifact" and .target.name == "native_collectives" and .executable != null) | .executable' | tail -n 1)
+          echo "binary: ${bin}"; echo "BIN=${bin}" >> "${GITHUB_ENV}"
+      - name: Loop
+        env:
+          RSMPI_NATIVE_EXPECT_FAMILY: openmpi-abi
+          WAH_VARIANT: ${{ matrix.variant }}
+        run: wah/loop.sh "Rust-${{ matrix.variant }}" "${{ matrix.iters }}" 45 2 "${BIN}" status_arrays

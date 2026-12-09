@@ -1638,7 +1638,9 @@ fn status_arrays(comm: &SimpleCommunicator) {
         // looked at.
         println!("rank {rank}: DIAG6 before get_status loop");
         let start = std::time::Instant::now();
-        for (idx, request) in rreqs.iter().enumerate() {
+        let wah_plain = std::env::var("WAH_VARIANT").as_deref() == Ok("plain");
+        println!("rank {rank}: DIAG6 WAH_VARIANT plain={wah_plain}");
+        for (idx, request) in rreqs.iter().enumerate().filter(|_| !wah_plain) {
             let mut spins = 0u64;
             loop {
                 let mut flag: Count = -1;
@@ -1657,7 +1659,9 @@ fn status_arrays(comm: &SimpleCommunicator) {
             }
         }
         let mut statuses = [preset_status(); 2];
+        println!("rank {rank}: DIAG6 before Waitall");
         let rc = unsafe { ffi::MPI_Waitall(2, rreqs.as_mut_ptr(), statuses.as_mut_ptr()) };
+        println!("rank {rank}: DIAG6 after Waitall rc {rc}");
         assert_ne!(rc, ffi::RSMPI_SUCCESS(), "Waitall with a truncated receive");
         assert_eq!(
             error_class(rc),
@@ -1682,9 +1686,13 @@ fn status_arrays(comm: &SimpleCommunicator) {
             ffi::RSMPI_ERR_TRUNCATE(),
             "class of the truncated element's MPI_ERROR"
         );
+        println!("rank {rank}: DIAG6 before sends.wait");
         sends.wait();
+        println!("rank {rank}: DIAG6 after sends.wait");
     }
+    println!("rank {rank}: DIAG6 after block (dup freed)");
     comm.barrier();
+    println!("rank {rank}: DIAG6 after barrier");
 
     // Step 7, `MPI_Waitall` over more requests than the 16 the backend keeps inline (`Scratch` in
     // `functions.rs`: 16 requests, and 16 statuses of 32 bytes each, so the count decides, not the
