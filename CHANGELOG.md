@@ -52,11 +52,10 @@ the MPICH arm and in the pointer arm, only when the call returned 0; `MPI_Improb
 and, like `MPI_Iprobe`, reads the status and sets the `MPI_Message` only when a message was matched.
 The generator opens a `*mut MPI_Status` name only from an allowlist (`STATUS_OUT` in
 `gen/classify_stubs.py`), and the new `status_out` scenario exercises all four, with
-`RSMPI_STATUS_IGNORE` and the null process. Still stubs: the calls that complete a single request
-(`MPI_Wait`, `MPI_Test`, `MPI_Request_get_status`) wait for the nonblocking sends and receives; the
-status-array calls (`MPI_Waitall` and the others) wait for a per-family array layout; the MPI-IO
-reads and writes wait for a test of their own; `MPI_Status_set_*` must not read back the fields; and the
-Fortran conversions `MPI_Status_c2f` and `MPI_Status_f2c` go with the other `MPI_Fint` names.
+`RSMPI_STATUS_IGNORE` and the null process. Still stubs: the status-array calls (`MPI_Waitall` and the
+others) wait for a per-family array layout; the MPI-IO reads and writes wait for a test of their own;
+`MPI_Status_set_*` must not read back the fields; and the Fortran conversions `MPI_Status_c2f` and
+`MPI_Status_f2c` go with the other `MPI_Fint` names. The single-request calls follow in the entry above.
 
 The arithmetic and bit-op reduction scenario (`all_reduce_arithmetic_and_bit_ops`) now uses inputs
 whose results differ, do not overflow and are exact at every rank count from 2 (it failed at 3 ranks
