@@ -1,96 +1,29 @@
 name: Native backend
 
-# The `mpi-native-sys-backend` needs no libclang and no MPI headers: it loads the installed MPI
-# library at run time. Its unit tests and the host-initialized scenarios run on the system
-# MPICH and Open MPI of the runner. Kept apart from `test.yaml`, whose matrix is built around the
-# bindgen backend (libclang, MSRV, macOS and Windows legs).
-
+# THROWAWAY (fork branch ompi-prealloc-info): ompi_info --all of the Open MPI packages, for the
+# Open MPI report about MPI_File_preallocate.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 jobs:
-  native:
-    name: native scenarios (${{ matrix.image }}, ${{ matrix.mpi_package }})
+  info:
+    name: ompi_info (${{ matrix.image }})
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 30
     strategy:
       fail-fast: false
-      # THE description of the lanes; README.md, CHANGELOG.md and mpi-native-sys/src/consts.rs
-      # point here and do not repeat the versions.
-      #
-      # Two pinned images, MPICH and Open MPI from apt on each, so the tables and reductions
-      # run on the older libraries of the support floor as well as on the newer ones. Versions
-      # as of 2026-12: ubuntu-24.04 has MPICH 4.2.0 and Open MPI 4.1.6, ubuntu-26.04 has
-      # MPICH 4.3.2 and Open MPI 5.0.10. `version_prefix` is the documented range of each leg;
-      # the `Check the MPI package versions` step fails when apt delivers another one, so a
-      # move of the packages is a CI failure and not a silent change of what a leg tests.
-      #
-      # The ubuntu-24.04 MPICH leg is launched by Open MPI's mpirun (ci/mpiexec-via-openmpi.sh):
-      # that image's libmpich12 4.2.0 is built against PMIx, while its own hydra mpiexec only
-      # speaks PMI-1/2, so every process would come up as a singleton. The other legs keep
-      # their own mpiexec.
-      #
-      # UCX_TLS=self,sm,tcp on that same leg (`ucx_tls`): its UCX failed to start in run
-      # 47640548775 of the author's fork (and once more in a throwaway run):
-      # `ibv_create_srq() failed: Operation not supported`, then `init_worker ... Input/output
-      # error` in MPI_Init_thread, before any scenario. The error comes from UCX's rc
-      # (InfiniBand) interface, which this setting does not create; everything here runs on one
-      # machine, so shared memory and tcp suffice and nothing that is tested changes. This is
-      # reasoned, not shown: the failure could not be reproduced on purpose (75 launches in run
-      # 47640796975 passed, with and without the setting), so the setting is not proven to fix
-      # it.
-      #
-      # The family each leg must load is RSMPI_NATIVE_EXPECT_FAMILY, and
-      # ci/run-native-scenarios.sh fails unless the run reports it, with the right rank count.
       matrix:
-        include:
-          - {image: ubuntu-26.04, mpi_package: libmpich-dev, family: mpich-abi, version_prefix: "4.3."}
-          - {image: ubuntu-26.04, mpi_package: libopenmpi-dev, family: openmpi-abi, version_prefix: "5.0."}
-          - image: ubuntu-24.04
-            mpi_package: libmpich-dev
-            family: mpich-abi
-            version_prefix: "4.2."
-            launcher_package: openmpi-bin
-            mpiexec: ci/mpiexec-via-openmpi.sh
-            ucx_tls: self,sm,tcp
-          - {image: ubuntu-24.04, mpi_package: libopenmpi-dev, family: openmpi-abi, version_prefix: "4.1."}
+        image: [ubuntu-26.04, ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install MPI
+      - name: Install and collect
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ${{ matrix.mpi_package }} ${{ matrix.launcher_package }}
-          . /etc/os-release
-          echo "image: ${PRETTY_NAME}"
-          dpkg-query -W -f='${Package} ${Version}\n' ${{ matrix.mpi_package }} 'libmpich12' 'libopenmpi3*' 'openmpi-bin' 2>/dev/null || true
-      - name: Check the MPI package versions
-        run: |
-          version=$(dpkg-query -W -f='${Version}' ${{ matrix.mpi_package }})
-          echo "${{ matrix.mpi_package }} ${version}; documented range: ${{ matrix.version_prefix }}*"
-          case "${version}" in
-            ${{ matrix.version_prefix }}*) ;;
-            *) echo "::error::${{ matrix.mpi_package }} ${version} is outside the documented range ${{ matrix.version_prefix }}* of the ${{ matrix.image }} leg"; exit 1 ;;
-          esac
-      - name: Build all examples and tests
-        # Build only: no example runs here. An example or test that names something only the
-        # `mpi-sys` bindings have (a C macro such as `MPI_ERR_RANK`) fails to compile, and
-        # nothing else in CI builds them under this backend (`ci/run-examples.sh` runs under
-        # `test.yaml` with `mpi-sys-backend`).
-        run: |
-          cargo build --examples --tests --no-default-features --features mpi-native-sys-backend
-          cargo build --examples --tests --no-default-features --features mpi-native-sys-backend,user-operations,derive,complex
-      - name: Native scenarios
-        env:
-          # Fail if the loader resolves another family than this leg installed.
-          RSMPI_NATIVE_EXPECT_FAMILY: ${{ matrix.family }}
-          # Empty on the legs that use their own mpiexec.
-          MPIEXEC: ${{ matrix.mpiexec }}
-          # Only the ubuntu-24.04 MPICH leg sets it (see the comment above the matrix).
-          UCX_TLS_OF_THE_LEG: ${{ matrix.ucx_tls }}
-        run: |
-          if [ -n "${UCX_TLS_OF_THE_LEG}" ]; then export UCX_TLS="${UCX_TLS_OF_THE_LEG}"; fi
-          ci/run-native-scenarios.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libopenmpi-dev
+          . /etc/os-release; echo "image: ${PRETTY_NAME}"; uname -m; nproc
+          dpkg-query -W -f='${Package} ${Version}\n' libopenmpi-dev openmpi-bin
+          echo "PATH=${PATH}"; echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-<unset>}"
+          ompi_info --all > "ompi_info-all-${{ matrix.image }}.txt" 2>&1
+          wc -l "ompi_info-all-${{ matrix.image }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ompi_info-all-${{ matrix.image }}
+          path: ompi_info-all-${{ matrix.image }}.txt
