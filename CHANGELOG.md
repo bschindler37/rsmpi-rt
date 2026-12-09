@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the eight blocking MPI-IO data-access calls: `MPI_File_read`, `_read_all`, `_read_at`,
+`_read_at_all`, `_write`, `_write_all`, `_write_at` and `_write_at_all` (generated; the `MPI_File` is by value, the
+`MPI_Offset` of the `_at` forms is passed through, and the status is read back like the other generated `s` calls).
+They are entries of the `STATUS_OUT` table of `gen/classify_stubs.py`, and `FILE_NAMES` now also takes the
+`MPI_File_*` keys of that table, so no third allowlist was added. The `mpi_io` scenario writes and reads back
+`i32` regions on the shared file (explicit offsets, collective and noncollective, the individual file pointer,
+`MPI_STATUS_IGNORE`, and a short read at the end of the file whose `MPI_Get_count` is the number of elements read),
+and checks the counts and the file pointer. `RSMPI_MODE_WRONLY` stays a stub: only a failing read tells it apart
+from `RSMPI_MODE_RDWR`, and MPI-4.1 section 14.2.1 names no error for that read, so a test would rest on behaviour
+the standard does not mandate. The MPI-IO names that remain stubs are the shared file pointer, the split
+collectives (`_begin`/`_end`), the nonblocking calls (`MPI_File_iread*`, `MPI_File_iwrite*`), `MPI_File_call_errhandler`
+(callbacks) and the Fortran handle conversions (`MPI_File_c2f`, `_f2c`).
+
 `mpi-native-sys` carries the single-request calls: `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` (generated;
 `request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only when the call succeeded, because on failure no
 request exists) and `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` (hand-written). The status is read back

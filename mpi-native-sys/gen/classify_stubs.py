@@ -116,6 +116,12 @@ STATUS_OUT = {
     "MPI_Probe": "status_out",
     "MPI_Sendrecv": "status_out",
     "MPI_Sendrecv_replace": "status_out",
+    # The blocking MPI-IO data access; the file handle is by value (kind `f`), so these names are
+    # also in `FILE_NAMES`.
+    "MPI_File_read": "mpi_io", "MPI_File_read_all": "mpi_io",
+    "MPI_File_read_at": "mpi_io", "MPI_File_read_at_all": "mpi_io",
+    "MPI_File_write": "mpi_io", "MPI_File_write_all": "mpi_io",
+    "MPI_File_write_at": "mpi_io", "MPI_File_write_at_all": "mpi_io",
 }
 
 # The MPI-IO names whose only file argument is an `MPI_File` by value (kind `f`), or that have no
@@ -129,14 +135,9 @@ CARRIED_FILE = {
     "MPI_File_set_view", "MPI_File_get_type_extent", "MPI_File_set_atomicity",
     "MPI_File_get_atomicity", "MPI_File_sync", "MPI_File_set_info", "MPI_File_set_errhandler",
 }
-FILE_NAMES = CARRIED_FILE | {n for n in OUT_HANDLE_KINDS if n.startswith("MPI_File_")}
+FILE_NAMES = (CARRIED_FILE | {n for n in OUT_HANDLE_KINDS if n.startswith("MPI_File_")}
+              | {n for n in STATUS_OUT if n.startswith("MPI_File_")})
 
-# The blocking data-access names; they write an `MPI_Status`, so they wait for the status-out
-# batch (IO-2).
-IO2_NAMES = {
-    "MPI_File_read", "MPI_File_read_all", "MPI_File_read_at", "MPI_File_read_at_all",
-    "MPI_File_write", "MPI_File_write_all", "MPI_File_write_at", "MPI_File_write_at_all",
-}
 SHARED_POINTER_NAMES = {
     "MPI_File_read_shared", "MPI_File_write_shared", "MPI_File_read_ordered",
     "MPI_File_write_ordered", "MPI_File_seek_shared", "MPI_File_get_position_shared",
@@ -146,7 +147,7 @@ SHARED_POINTER_NAMES = {
 # MPI-IO constants that stay stubs, with the reason. The others (FILE_NULL, the six carried
 # modes and SEEK_*) are carried because the scenario `mpi_io` shows an effect of each.
 FILE_CONSTANT_REASONS = {
-    "RSMPI_MODE_WRONLY": "MPI-IO, next batch: only a failing read tells it apart from RDWR",
+    "RSMPI_MODE_WRONLY": "MPI-IO, stays a stub: only a failing read tells it apart from RDWR, and MPI-4.1 section 14.2.1 names no error for a read from a write-only file (it gives the mode POSIX's semantics; `MPI_ERR_AMODE` is the class of an amode passed to `MPI_File_open`, section 14.7), so a test of it would rest on behaviour the standard does not mandate",
     "RSMPI_MODE_UNIQUE_OPEN": "MPI-IO, stays a stub: a hint with no effect observable through MPI",
     "RSMPI_MODE_SEQUENTIAL": "MPI-IO, later: shared file pointer (acts through it)",
     "RSMPI_DISPLACEMENT_CURRENT": "MPI-IO, later: shared file pointer (valid only with MODE_SEQUENTIAL)",
@@ -155,8 +156,6 @@ FILE_CONSTANT_REASONS = {
 
 def file_reason(name):
     """Why a name with an `MPI_File` argument is not carried."""
-    if name in IO2_NAMES:
-        return "MPI-IO, next batch: writes an MPI_Status (waits for the status-out batch)"
     if name in SHARED_POINTER_NAMES:
         return "MPI-IO, later: shared file pointer (hidden pointer file in ROMIO, `sharedfp` component in ompio)"
     if re.search(r"_(begin|end)$", name):

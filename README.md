@@ -105,19 +105,22 @@ and `MPI_Request_get_status` complete or inspect a single one, so they are carri
 `requests`). `MPI_Wait` and `MPI_Test` write the request back whatever the return code is, like the pointer
 families do. Every other call that writes an `MPI_Status` or takes a request stays a stub: the ones that take
 a status array wait for a per-family array layout, `MPI_Request_free`, `MPI_Cancel` and the persistent
-requests are not carried, and the MPI-IO reads and writes and `MPI_Status_set_*` and
+requests are not carried, and `MPI_Status_set_*` and
 `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are not carried yet.
-MPI-IO is carried only where no `MPI_Status` is written: `MPI_File_open`, `_close`, `MPI_File_delete`,
-`_set_size`, `_get_size`, `_preallocate`, `_get_amode`, `_seek`, `_get_position`, `_get_byte_offset`,
-`_set_view`, `_get_view` (predefined types only), `_get_type_extent`, `_set_atomicity`,
-`_get_atomicity`, `_sync`, `_get_group`, `_get_info`, `_set_info`, `_get_errhandler` and
-`_set_errhandler`, with `RSMPI_FILE_NULL`, the file modes `RSMPI_MODE_CREATE`, `_RDONLY`, `_RDWR`,
-`_EXCL`, `_DELETE_ON_CLOSE` and `_APPEND`, and `RSMPI_SEEK_SET`, `_CUR` and `_END`. `MPI_File` is a
-pointer in every family (ROMIO's `ADIOI_FileD *` in MPICH too), so it is never narrowed to a 32-bit
-handle. The reads and writes (they return an `MPI_Status`), the shared file pointer, split
-collectives, nonblocking I/O, `MPI_Register_datarep`, `RSMPI_MODE_WRONLY`, `RSMPI_MODE_UNIQUE_OPEN`,
-`RSMPI_MODE_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs. An MPICH built without ROMIO
-exports no `MPI_File_*` symbol (unconfirmed: no CI lane runs such a library, see
+MPI-IO is carried for the file calls that take or write no status, and for the eight blocking data-access
+calls (`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`, `_write_at` and
+`_write_at_all`, scenario `mpi_io`: the status is read back like the other generated `s` calls, and the
+count of a short read at the end of the file is the number of elements read). The calls are `MPI_File_open`,
+`_close`, `MPI_File_delete`, `_set_size`, `_get_size`, `_preallocate`, `_get_amode`, `_seek`,
+`_get_position`, `_get_byte_offset`, `_set_view`, `_get_view` (predefined types only), `_get_type_extent`,
+`_set_atomicity`, `_get_atomicity`, `_sync`, `_get_group`, `_get_info`, `_set_info`, `_get_errhandler` and
+`_set_errhandler`, with `RSMPI_FILE_NULL`, the file modes `RSMPI_MODE_CREATE`, `_RDONLY`, `_RDWR`, `_EXCL`,
+`_DELETE_ON_CLOSE` and `_APPEND`, and `RSMPI_SEEK_SET`, `_CUR` and `_END`. `MPI_File` is a pointer in every
+family (ROMIO's `ADIOI_FileD *` in MPICH too), so it is never narrowed to a 32-bit handle. The shared file
+pointer, split collectives, nonblocking I/O, `MPI_Register_datarep`, `RSMPI_MODE_WRONLY` (MPI-4.1 section
+14.2.1 names no error for a read from a write-only file, so a test would rest on unmandated behaviour),
+`RSMPI_MODE_UNIQUE_OPEN`, `RSMPI_MODE_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs. An MPICH
+built without ROMIO exports no `MPI_File_*` symbol (unconfirmed: no CI lane runs such a library, see
 [#17](https://github.com/tensor4all/rsmpi-rt/issues/17#issuecomment-7510953438)), so a carried
 `MPI_File_*` call raises `UnsupportedMpiCall` with `reason: NotExported` there. This is shown only
 with a patched copy of each lane's library, not with that build. Integer constants
