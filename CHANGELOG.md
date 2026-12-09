@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+`mpi-native-sys` generates `MPI_Recv` and `MPI_Mprobe`; both were hand-written before the generic `s` and `ho` kinds
+existed. They are entries of `STATUS_OUT` (and, for the `message` of `MPI_Mprobe`, of `OUT_HANDLE_KINDS`), and
+`is_generated` now opens a name that is in both tables. Behaviour changes only after a failed call: the status is read
+back only when the call returned 0, as before, and `MPI_Mprobe` no longer overwrites the caller's message with an
+unwritten value when it fails (the MPICH arm copies its slot only when the call returned 0, the pointer families pass
+the caller's pointer through). `MPI_Mrecv` stays hand-written: its message is in/out and is written back whatever the
+return code is, like the request of `MPI_Wait`, which `hio` would not do on MPICH. The `status_out` scenario now calls
+`MPI_Recv`, `MPI_Mprobe` and `MPI_Mrecv` directly (they were reached only through the safe layer or not at all) and
+checks source, tag and `MPI_Get_count` after each, `MPI_Mrecv` leaving `MPI_MESSAGE_NULL`, `MPI_STATUS_IGNORE`, and the
+null process (an empty status; `MPI_MESSAGE_NO_PROC` from `MPI_Mprobe`).
+
 `mpi-native-sys` carries `MPI_Status_set_elements`, `MPI_Status_set_elements_x` and `MPI_Status_set_cancelled`
 (generated). They use a new raw-only status kind, `sr`, of `thunk!`: the library gets the caller's status and
 nothing is read back, because the setters change the library's own bytes and define no source, tag or error

@@ -31,12 +31,17 @@ there together with a test. Every other MPI-IO name stays a stub with its own re
 A `*mut MPI_Status` argument is the `s` kind, which reads the status back into the neutral one
 (`read_status`, only when the call returned 0; after a single-completion call `MPI_ERROR` is undefined,
 MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of `gen/classify_stubs.py`
-(`MPI_Probe`, `MPI_Sendrecv`, `MPI_Sendrecv_replace` and the eight blocking MPI-IO data-access calls
-`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`, `_write_at` and
-`_write_at_all`), each listed with the scenario that tests it; a name is added there together with its test.
+(`MPI_Recv`, `MPI_Probe`, `MPI_Mprobe`, `MPI_Sendrecv`, `MPI_Sendrecv_replace` and the eight blocking
+MPI-IO data-access calls `MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`,
+`_write_at` and `_write_at_all`), each listed with the scenario that tests it; a name is added there together with its test.
 The eight MPI-IO names are also `FILE_NAMES`, which takes the `MPI_File_*` keys of `STATUS_OUT` as it takes
-those of `OUT_HANDLE_KINDS`, so one table carries them. `MPI_Improbe` is hand-written, because its read-back
-and its `MPI_Message` out-handle depend on `flag`.
+those of `OUT_HANDLE_KINDS`, so one table carries them. `MPI_Mprobe` has both a status and an out-handle, so
+it is an entry of both tables (`message` is `ho`, written only when the call returned 0), and `is_generated`
+opens a name that is in both. Two names with a status and a message handle stay hand-written: `MPI_Improbe`,
+because its read-back and its `MPI_Message` out-handle depend on `flag`, and `MPI_Mrecv`, because its message
+is in/out and is written back whatever the return code is, like the request of `MPI_Wait` (below), where `hio`
+copies the slot back only on success. What a library does to the handle after a failed receive is not defined
+by the standard, so that branch is reasoned and no test asserts it.
 The `sr` kind is a `*mut MPI_Status` that the library only modifies in place: the thunk passes the caller's
 status (`raw_ptr()`, or the family's `MPI_STATUS_IGNORE` for a null pointer, as `s` does) and reads nothing
 back. It is for `MPI_Status_set_elements`, `_set_elements_x` and `_set_cancelled`, the `STATUS_RAW` allowlist

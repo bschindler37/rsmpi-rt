@@ -98,10 +98,11 @@ loaded family's own value (MPICH reads the contents of its exported `MPI_UNWEIGH
 `RSMPI_STATUSES_IGNORE` stay the neutral null: the thunks translate them to the family's own sentinel (one
 value for both in every family). `RSMPI_BOTTOM`, `RSMPI_ERRCODES_IGNORE`, `RSMPI_ARGV_NULL`, `RSMPI_ARGVS_NULL` and the
 `RSMPI_F_*` status sentinels stay stubs until a test can reach them (`mpi-native-sys/gen/coverage.md` gives the reason of each).
-`MPI_Probe`, `MPI_Improbe`, `MPI_Sendrecv` and `MPI_Sendrecv_replace` write an `MPI_Status` and need no
-request, so they are carried (scenario `status_out`): the thunk reads the library's status back into
-the neutral one. `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` produce a request and `MPI_Wait`, `MPI_Test`
-and `MPI_Request_get_status` complete or inspect a single one, so they are carried too (scenario
+`MPI_Recv`, `MPI_Probe`, `MPI_Mprobe`, `MPI_Improbe`, `MPI_Mrecv`, `MPI_Sendrecv` and `MPI_Sendrecv_replace` write an
+`MPI_Status` and need no request, so they are carried (scenario `status_out`): the thunk reads the library's status
+back into the neutral one. `MPI_Improbe` and `MPI_Mrecv` are hand-written (see `docs/codegen.md`).
+`MPI_Isend`, `MPI_Irecv` and `MPI_Issend` produce a request and `MPI_Wait`, `MPI_Test` and
+`MPI_Request_get_status` complete or inspect a single one, so they are carried too (scenario
 `requests`). `MPI_Wait` and `MPI_Test` write the request back whatever the return code is, like the pointer
 families do. `MPI_Waitall`, `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`, `MPI_Waitany` and `MPI_Testany`
 complete several requests, so they are carried too (scenario `status_arrays`): the library gets a status array

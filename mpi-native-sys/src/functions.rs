@@ -337,119 +337,6 @@ thunk!(MPI_Comm_free(hio comm) -> c_int);
 thunk!(MPI_Comm_get_errhandler(h comm, ho errhandler) -> c_int);
 thunk!(MPI_Errhandler_free(hio errhandler) -> c_int);
 
-/// `MPI_Recv(buf, count, datatype, source, tag, comm, status)`: copies source, tag and error out
-/// of the family's status layout so rsmpi-rt's field reads are defined.
-pub unsafe fn MPI_Recv(
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    source: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    status: *mut MPI_Status,
-) -> c_int {
-    let lib = loaded();
-    let rc = match lib.family {
-        Family::Mpich => {
-            type F = unsafe extern "C" fn(
-                *mut c_void,
-                c_int,
-                c_int,
-                c_int,
-                c_int,
-                c_int,
-                *mut c_void,
-            ) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Recv")));
-            f(
-                buf,
-                count,
-                to_int(datatype),
-                source,
-                tag,
-                to_int(comm),
-                status_arg(lib, status),
-            )
-        }
-        Family::OpenMpi | Family::StandardAbi => {
-            type F = unsafe extern "C" fn(
-                *mut c_void,
-                c_int,
-                *mut c_void,
-                c_int,
-                c_int,
-                *mut c_void,
-                *mut c_void,
-            ) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Recv")));
-            f(
-                buf,
-                count,
-                to_ptr(datatype),
-                source,
-                tag,
-                to_ptr(comm),
-                status_arg(lib, status),
-            )
-        }
-    };
-    read_status(lib, status, rc);
-    rc
-}
-
-/// `MPI_Mprobe(source, tag, comm, MPI_Message *message, MPI_Status *status)`.
-pub unsafe fn MPI_Mprobe(
-    source: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    message: *mut MPI_Message,
-    status: *mut MPI_Status,
-) -> c_int {
-    let lib = loaded();
-    let rc = match lib.family {
-        Family::Mpich => {
-            type F = unsafe extern "C" fn(c_int, c_int, c_int, *mut c_int, *mut c_void) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Mprobe")));
-            let mut slot: c_int = 0;
-            let rc = f(
-                source,
-                tag,
-                to_int(comm),
-                &mut slot,
-                status_arg(lib, status),
-            );
-            *message = from_int(slot);
-            rc
-        }
-        Family::OpenMpi | Family::StandardAbi => {
-            type F = unsafe extern "C" fn(
-                c_int,
-                c_int,
-                *mut c_void,
-                *mut *mut c_void,
-                *mut c_void,
-            ) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Mprobe")));
-            let mut slot: *mut c_void = std::ptr::null_mut();
-            let rc = f(
-                source,
-                tag,
-                to_ptr(comm),
-                &mut slot,
-                status_arg(lib, status),
-            );
-            *message = from_ptr(slot);
-            rc
-        }
-    };
-    read_status(lib, status, rc);
-    rc
-}
-
 /// `MPI_Iprobe(source, tag, comm, int *flag, MPI_Status *status)`.
 ///
 /// The status is copied out of the family's layout **only when the call succeeded and found a
@@ -561,6 +448,18 @@ pub unsafe fn MPI_Improbe(
 
 /// `MPI_Mrecv(buf, count, datatype, MPI_Message *message, MPI_Status *status)`: the message
 /// handle is in/out (the library sets it to `MPI_MESSAGE_NULL`).
+///
+/// **Hand-written on purpose, not an `hio` thunk.** The message is written back whatever `rc`
+/// is, exactly as the request of [`MPI_Wait`]: the pointer families pass the caller's pointer
+/// through, so the caller sees whatever the library wrote; the MPICH arm hands the library a
+/// `c_int` slot seeded from the caller's own handle and copies it back unconditionally, which
+/// gives MPICH the same behaviour and changes nothing if the library left the slot alone. An
+/// `hio` thunk copies the slot back only when `rc == 0`, so on a failed receive (the matched
+/// message is consumed, e.g. by a truncation error under `MPI_ERRORS_RETURN`) MPICH would keep
+/// the caller's stale handle while the pointer families show the library's. What a library does
+/// to the handle after a failed call is not defined by the standard, so no test asserts it: the
+/// `rc != 0` branch is reasoned, not shown. The status is read back when the call succeeded
+/// (`rc == 0`), like the generated `MPI_Recv`.
 pub unsafe fn MPI_Mrecv(
     buf: *mut c_void,
     count: c_int,
@@ -1316,6 +1215,24 @@ mod tests {
             *mut MPI_Message,
             *mut MPI_Status,
         ) -> c_int = MPI_Improbe;
+        let _: unsafe fn(
+            *mut c_void,
+            c_int,
+            MPI_Datatype,
+            c_int,
+            c_int,
+            MPI_Comm,
+            *mut MPI_Status,
+        ) -> c_int = MPI_Recv;
+        let _: unsafe fn(c_int, c_int, MPI_Comm, *mut MPI_Message, *mut MPI_Status) -> c_int =
+            MPI_Mprobe;
+        let _: unsafe fn(
+            *mut c_void,
+            c_int,
+            MPI_Datatype,
+            *mut MPI_Message,
+            *mut MPI_Status,
+        ) -> c_int = MPI_Mrecv;
         let _: unsafe fn(*mut MPI_Request, *mut MPI_Status) -> c_int = MPI_Wait;
         let _: unsafe fn(*mut MPI_Request, *mut c_int, *mut MPI_Status) -> c_int = MPI_Test;
         let _: unsafe fn(MPI_Request, *mut c_int, *mut MPI_Status) -> c_int =

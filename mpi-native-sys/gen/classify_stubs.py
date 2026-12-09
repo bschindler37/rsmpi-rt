@@ -92,6 +92,9 @@ OUT_HANDLE_KINDS = {
     # Scenario `dist_graph_weights`: the graph is freed with MPI_Comm_free (a `hio` thunk in functions.rs).
     "MPI_Dist_graph_create_adjacent": {"comm_dist_graph": "ho"},
     "MPI_Type_match_size": {"datatype": "ho"},
+    # Scenario `status_out`: the matched message is only written; the status is `MPI_Mprobe`'s
+    # entry in `STATUS_OUT`. `MPI_Mrecv` (message passed in and written back) stays hand-written.
+    "MPI_Mprobe": {"message": "ho"},
     # MPI-IO (scenario `mpi_io`). `MPI_File` is a pointer in all three families, so `fp` passes
     # the caller's pointer through everywhere. `open` writes it, `close` updates it (to
     # `MPI_FILE_NULL`).
@@ -117,6 +120,8 @@ STATUS_OUT = {
     "MPI_Probe": "status_out",
     "MPI_Sendrecv": "status_out",
     "MPI_Sendrecv_replace": "status_out",
+    "MPI_Recv": "status_out",
+    "MPI_Mprobe": "status_out",
     # The blocking MPI-IO data access; the file handle is by value (kind `f`), so these names are
     # also in `FILE_NAMES`.
     "MPI_File_read": "mpi_io", "MPI_File_read_all": "mpi_io",
@@ -377,6 +382,15 @@ def is_generated(name, kind, args, ret, flags=None):
             if re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES)
     if (name in STATUS_OUT or name in STATUS_RAW) and "status-out" in reasons and set(reasons) <= {"status-out", "width"}:
         return not any("MPI_Fint" in r for r in reasons.get("width", []))
+    if (name in STATUS_OUT and name in OUT_HANDLE_KINDS
+            and {"status-out", "handle-out"} <= set(reasons) <= {"status-out", "handle-out", "width"}):
+        # A status and single-handle out-pointers (`MPI_Mprobe`): both tables must list the name,
+        # and every single-handle pointer needs its kind, as in the out-handle branch above.
+        if any("MPI_Fint" in r for r in reasons.get("width", [])):
+            return False
+        out_names = [n for n, t in split_sig(args.rstrip(","))
+                     if re.fullmatch(r"\*mut MPI_\w+", t) and t.split()[-1] in HANDLES]
+        return sorted(out_names) == sorted(OUT_HANDLE_KINDS[name])
     if bucket == "width" and set(reasons) == {"width"}:
         return not any("MPI_Fint" in r for r in reasons["width"]) and not re.search(r"_(c2f|f2c)$", name)
     return False
@@ -393,6 +407,8 @@ def render_coverage(surface):
         gen = "generated" if is_generated(name, kind, args, ret) else "stub"
         if gen == "generated" and name in OUT_HANDLE_KINDS:
             r += "; allowlisted: " + ", ".join(f"`{n}` is `{k}`" for n, k in OUT_HANDLE_KINDS[name].items())
+            if name in STATUS_OUT:
+                r += f", scenario `{STATUS_OUT[name]}`"
         elif gen == "generated" and name in STATUS_OUT:
             r += f"; allowlisted: scenario `{STATUS_OUT[name]}`"
         elif gen == "generated" and name in STATUS_RAW:
