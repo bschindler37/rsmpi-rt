@@ -22,10 +22,10 @@ run_case() { # <label> <n> <args...>
   cat "${log}"
   echo "::endgroup::"
   local fails retries results notes
-  fails=$(sed -n 's/^FAIL rank \([0-9]*\):.*returned \([0-9-]*\) .*/\1:\2/p' "${log}" | sort | tr '\n' ' ')
-  retries=$(sed -n 's/^RETRY rank \([0-9]*\):.*returned \([0-9-]*\) (class.*again returned \([0-9-]*\)$/\1:\2->\3/p' "${log}" | sort | tr '\n' ' ')
-  results=$(grep -c '^RESULT ' "${log}")
-  notes=$(grep '^NOTE rank' "${log}" | sed 's/.*= //' | sort | uniq -c | tr -s ' ' | tr '\n' ';')
+  fails=$(LC_ALL=C sed -n 's/^FAIL rank \([0-9]*\):.*returned \([0-9-]*\) .*/\1:\2/p' "${log}" | sort | tr '\n' ' ')
+  retries=$(LC_ALL=C sed -n 's/^RETRY rank \([0-9]*\):.*returned \([0-9-]*\) (class.*again returned \([0-9-]*\)$/\1:\2->\3/p' "${log}" | sort | tr '\n' ' ')
+  results=$(grep -a -c '^RESULT ' "${log}")
+  notes=$(grep -a '^NOTE rank' "${log}" | sed 's/.*= //' | sort | uniq -c | tr -s ' ' | tr '\n' ';')
   local line="OUTCOME ${label}: rc=${rc} results=${results}/${n} fails=[${fails% }] retries=[${retries% }] size_notes=[${notes}]"
   echo "${line}"
   summary+=("${line}")
@@ -41,7 +41,7 @@ run_case selfcomm-all-n4 4 self -1
 run_case delay-rank1-n2 2 delay 1
 
 if [ "${family}" = openmpi ]; then
-  romio=$(ompi_info | sed -n 's/.*MCA io: \(romio[0-9]*\).*/\1/p' | head -n 1)
+  romio=$(ompi_info | LC_ALL=C sed -n 's/.*MCA io: \(romio[0-9]*\).*/\1/p' | head -n 1)
   echo "ROMIO component of this Open MPI: '${romio}'"
   if [ -n "${romio}" ]; then
     OMPI_MCA_io=${romio} run_case "romio(${romio})-delay-all-n4" 4 delay -1
@@ -53,7 +53,7 @@ if [ "${family}" = openmpi ]; then
     --mca io_base_verbose 100 --mca fs_base_verbose 100 --mca coll_base_verbose 10 \
     --mca pml_base_verbose 10 "${bin}" delay 2 >"${vlog}" 2>&1 || true
   echo "::group::component selection (verbose run of delay-rank2-n4)"
-  grep -E 'io:base|fs:base|select|Selected|selected|coll:base:comm_select|comm_query|priority|FAIL' "${vlog}" | head -n 400
+  grep -a -E 'io:base|fs:base|select|Selected|selected|coll:base:comm_select|comm_query|priority|FAIL' "${vlog}" | head -n 400
   echo "::endgroup::"
   rm -f "${vlog}"
 fi
@@ -66,11 +66,11 @@ race() { # <label>
     log=$(mktemp)
     rc=0
     timeout -k 5 60 "${launch[@]}" -n 4 "${bin}" race "${RACE_ITERS}" >"${log}" 2>&1 || rc=$?
-    if [ "${rc}" -eq 0 ] && [ "$(grep -c '^RESULT ' "${log}")" -eq 4 ]; then
+    if [ "${rc}" -eq 0 ] && [ "$(grep -a -c '^RESULT ' "${log}")" -eq 4 ]; then
       ok=$((ok + 1))
-    elif grep -q '^FAIL ' "${log}"; then
+    elif grep -a -q '^FAIL ' "${log}"; then
       fail=$((fail + 1))
-      echo "race $1 launch ${i}: $(grep '^FAIL ' "${log}" | tr '\n' '|')"
+      echo "race $1 launch ${i}: $(grep -a '^FAIL ' "${log}" | tr '\n' '|')"
     elif [ "${rc}" -eq 124 ] || [ "${rc}" -eq 137 ]; then
       hang=$((hang + 1))
       echo "race $1 launch ${i}: timed out (rc=${rc})"
