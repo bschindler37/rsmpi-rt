@@ -24,18 +24,21 @@ the caller only when the call returns 0.
 `MPI_File` is a pointer in all three families (ROMIO's `ADIOI_FileD *` in MPICH too), so it has
 its own kinds: `f` (by value) and `fp` (`MPI_File *`, written by `MPI_File_open`, updated by
 `MPI_File_close`). Both pass the value or the caller's pointer through in every family, with no
-`c_int` slot. A name with an `MPI_File` argument is generated only if it is in `FILE_NAMES`
-(`CARRIED_FILE` plus the `MPI_File_*` keys of `OUT_HANDLE_KINDS`) of `gen/classify_stubs.py`, and
-is added there together with a test. Every other MPI-IO name stays a stub with its own reason in
-`coverage.md` (`MPI_Status` out, shared file pointer, split collective, nonblocking, ...).
+`c_int` slot. A name with an `MPI_File` argument is generated only if it is in `FILE_NAMES` (`CARRIED_FILE`
+plus the `MPI_File_*` keys of `OUT_HANDLE_KINDS` and `STATUS_OUT`) of `gen/classify_stubs.py`, and is added
+there together with a test. Every other MPI-IO name stays a stub with its own reason in `coverage.md`
+(shared file pointer, split collective, nonblocking, ...).
 A `*mut MPI_Status` argument is the `s` kind, which reads the status back into the neutral one
 (`read_status`, only when the call returned 0; after a single-completion call `MPI_ERROR` is undefined,
-MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of
-`gen/classify_stubs.py` (`MPI_Probe`, `MPI_Sendrecv`, `MPI_Sendrecv_replace`), each listed with the
-scenario that tests it; a name is added there together with its test. `MPI_Improbe` is hand-written,
-because its read-back and its `MPI_Message` out-handle depend on `flag`. Every other `MPI_Status` name
-(status arrays, MPI-IO reads and writes, `MPI_Status_set_*`, the Fortran conversions)
-stays a stub with the reason in `coverage.md`.
+MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of `gen/classify_stubs.py`
+(`MPI_Probe`, `MPI_Sendrecv`, `MPI_Sendrecv_replace` and the eight blocking MPI-IO data-access calls
+`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`, `_write_at` and
+`_write_at_all`), each listed with the scenario that tests it; a name is added there together with its test.
+The eight MPI-IO names are also `FILE_NAMES`, which takes the `MPI_File_*` keys of `STATUS_OUT` as it takes
+those of `OUT_HANDLE_KINDS`, so one table carries them. `MPI_Improbe` is hand-written, because its read-back
+and its `MPI_Message` out-handle depend on `flag`. Every other `MPI_Status` name (status arrays, the MPI-IO
+split-collective `_end` and nonblocking calls, `MPI_Status_set_*`, the Fortran conversions) stays a stub
+with the reason in `coverage.md`.
 The request calls are carried one by one (scenario `requests`): `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` are
 generated, with `request` as an `ho` entry of `OUT_HANDLE_KINDS` (it is the only out-handle, and it exists only
 when the call succeeded). `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` are hand-written, because the
@@ -53,7 +56,8 @@ symbol must stay a typed stub). Integer constants (`MPI_PROC_NULL`, `MPI_ERR_*`,
 `MPI_COMBINER_*`, ...) pass through untranslated, because the `RSMPI_*` accessors already return
 the identified family's values; callers must take them from those accessors. Several accessors
 the generated thunks need (`MPI_LOCK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, the file modes
-`MPI_MODE_WRONLY`, `_UNIQUE_OPEN` and `_SEQUENTIAL`, ...) are still stubs, so those calls panic at
+`MPI_MODE_WRONLY` (the standard names no error for a read from a write-only file, so no test can rely on it),
+`_UNIQUE_OPEN` and `_SEQUENTIAL`, ...) are still stubs, so those calls panic at
 the accessor until the constants are carried (`MPI_FILE_NULL`, the other file modes and
 `MPI_SEEK_*` are carried). The sentinel column of `coverage.md` is a name-based heuristic. Pointer sentinels are
 passed through as they are, because the `RSMPI_*` accessors return the loaded family's own value,

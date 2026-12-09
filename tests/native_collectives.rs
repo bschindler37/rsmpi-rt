@@ -1775,6 +1775,20 @@ fn file_seek(fh: ffi::MPI_File, offset: ffi::MPI_Offset, whence: c_int) -> ffi::
     file_position(fh)
 }
 
+/// `MPI_Get_count` and `MPI_Get_elements` of a status that an MPI-IO call wrote, in `datatype`.
+fn counts(status: &ffi::MPI_Status, datatype: ffi::MPI_Datatype) -> (c_int, c_int) {
+    let (mut count, mut elements): (c_int, c_int) = (-1, -1);
+    check(
+        unsafe { ffi::MPI_Get_count(status, datatype, &mut count) },
+        "MPI_Get_count",
+    );
+    check(
+        unsafe { ffi::MPI_Get_elements(status, datatype, &mut elements) },
+        "MPI_Get_elements",
+    );
+    (count, elements)
+}
+
 fn file_amode(fh: ffi::MPI_File) -> c_int {
     let mut amode: c_int = -1;
     check(
@@ -1807,6 +1821,10 @@ fn file_errhandler(file: ffi::MPI_File) -> ffi::MPI_Errhandler {
 /// MPICH, a pointer to `ompi_file_t` in Open MPI), so a wrong kind shows up here as a panic or a
 /// failing call on MPICH. Files default to `MPI_ERRORS_RETURN`: a wrong value gives a nonzero
 /// return code, which `check` reports, instead of an abort.
+///
+/// The blocking data-access calls (`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all` and
+/// the four `write` forms) are checked on the shared file, step 14: values that differ per rank
+/// and call, the count of both statuses, the file pointer, `MPI_STATUS_IGNORE` and a short read.
 ///
 /// Every rank opens the same shared file (collective calls over the scenario's communicator)
 /// under a name rank 0 chooses. The effect of each mode is tested on per-rank files over
@@ -2116,7 +2134,260 @@ fn mpi_io(comm: &SimpleCommunicator) {
         assert_eq!(flag, want, "atomicity");
     }
 
-    // 14. Close (`fp`, in/out) writes `MPI_FILE_NULL`.
+    // 14. The data-access calls (generated `f` and `s` kinds) on the shared file, in nonatomic
+    // mode (step 13 switched atomicity off). The view is reset to bytes (displacement 0, etype
+    // and filetype `MPI_BYTE`), so an explicit offset and a file-pointer position count bytes,
+    // and `K` `i32` elements are `4 * K` of them. `set_view` is collective and resets the
+    // pointer. Each of the five calls below gets a region of its own, `K` elements per rank,
+    // so no two ranks and no two calls share a byte; element `j` of rank `r` in call `c` is
+    // `value(r, c, j)`, which differs for every rank, call and index, so a misplaced write or a
+    // short read changes a value. A rank reads back the region of the next rank only after
+    // sync, barrier, sync (MPI-4.1 section 14.6.1, "File Consistency": `MPI_FILE_SYNC` must be
+    // used together with a mechanism that guarantees nonconcurrency of the sequences).
+    // `MPI_SOURCE`, `MPI_TAG` and `MPI_ERROR` of these statuses are undefined after an MPI-IO
+    // call and are never asserted; only the counts are (MPI-4.1 section 14.4.1: the number of
+    // datatype entries and of predefined elements accessed can be extracted with
+    // `MPI_GET_COUNT` and `MPI_GET_ELEMENTS`).
+    assert!(size <= 100, "mpi_io: at most 100 ranks (the value layout)");
+    check(
+        unsafe {
+            ffi::MPI_File_set_view(
+                fh,
+                0,
+                ffi::RSMPI_BYTE(),
+                ffi::RSMPI_BYTE(),
+                native.as_ptr().cast(),
+                info_null,
+            )
+        },
+        "MPI_File_set_view (bytes)",
+    );
+    const K: usize = 5;
+    const CALLS: usize = 5;
+    // At most 100 ranks: `value` stays below 600_000, far inside `i32`.
+    let value = |r: i32, call: usize, j: usize| -> i32 {
+        100_000 * (call as i32 + 1) + 1000 * (r + 1) + j as i32
+    };
+    let region = |call: usize, r: i32| -> ffi::MPI_Offset {
+        ((call * size as usize + r as usize) * K * size_of::<i32>()) as ffi::MPI_Offset
+    };
+    let written = |r: i32, call: usize| -> Vec<i32> { (0..K).map(|j| value(r, call, j)).collect() };
+    let next = (rank + 1) % size;
+    let publish = || {
+        check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync (before)");
+        comm.barrier();
+        check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync (after)");
+    };
+    let k = K as c_int;
+    let unread = -1;
+
+    // 14a. Explicit offsets, noncollective. Both statuses count `K` elements.
+    let mut status = preset_status();
+    check(
+        unsafe {
+            ffi::MPI_File_write_at(
+                fh,
+                region(0, rank),
+                written(rank, 0).as_ptr().cast(),
+                k,
+                int32,
+                &mut status,
+            )
+        },
+        "MPI_File_write_at",
+    );
+    assert_eq!(counts(&status, int32), (k, k), "write_at counts");
+    publish();
+    let mut got = [unread; K];
+    let mut status = preset_status();
+    check(
+        unsafe {
+            ffi::MPI_File_read_at(
+                fh,
+                region(0, next),
+                got.as_mut_ptr().cast(),
+                k,
+                int32,
+                &mut status,
+            )
+        },
+        "MPI_File_read_at",
+    );
+    assert_eq!(counts(&status, int32), (k, k), "read_at counts");
+    assert_eq!(
+        got.to_vec(),
+        written(next, 0),
+        "read_at: the next rank's values"
+    );
+
+    // 14b. Explicit offsets, collective.
+    let mut status = preset_status();
+    check(
+        unsafe {
+            ffi::MPI_File_write_at_all(
+                fh,
+                region(1, rank),
+                written(rank, 1).as_ptr().cast(),
+                k,
+                int32,
+                &mut status,
+            )
+        },
+        "MPI_File_write_at_all",
+    );
+    assert_eq!(counts(&status, int32), (k, k), "write_at_all counts");
+    publish();
+    let mut got = [unread; K];
+    let mut status = preset_status();
+    check(
+        unsafe {
+            ffi::MPI_File_read_at_all(
+                fh,
+                region(1, next),
+                got.as_mut_ptr().cast(),
+                k,
+                int32,
+                &mut status,
+            )
+        },
+        "MPI_File_read_at_all",
+    );
+    assert_eq!(counts(&status, int32), (k, k), "read_at_all counts");
+    assert_eq!(
+        got.to_vec(),
+        written(next, 1),
+        "read_at_all: the next rank's values"
+    );
+
+    // 14c. The individual file pointer, collective then noncollective. A call advances the
+    // pointer by the amount of data it accessed (MPI-4.1 section 14.4.3); the etype is a byte
+    // here, so that is `4 * K` positions.
+    let advance = (K * size_of::<i32>()) as ffi::MPI_Offset;
+    for (call, collective) in [(2, true), (3, false)] {
+        let (wname, rname) = if collective {
+            ("MPI_File_write_all", "MPI_File_read_all")
+        } else {
+            ("MPI_File_write", "MPI_File_read")
+        };
+        assert_eq!(
+            file_seek(fh, region(call, rank), set),
+            region(call, rank),
+            "seek to this rank's region"
+        );
+        let data = written(rank, call);
+        let mut status = preset_status();
+        let rc = unsafe {
+            if collective {
+                ffi::MPI_File_write_all(fh, data.as_ptr().cast(), k, int32, &mut status)
+            } else {
+                ffi::MPI_File_write(fh, data.as_ptr().cast(), k, int32, &mut status)
+            }
+        };
+        check(rc, wname);
+        assert_eq!(counts(&status, int32), (k, k), "{wname} counts");
+        assert_eq!(
+            file_position(fh),
+            region(call, rank) + advance,
+            "{wname}: the pointer moved by K elements"
+        );
+        publish();
+        assert_eq!(
+            file_seek(fh, region(call, next), set),
+            region(call, next),
+            "seek to the next rank's region"
+        );
+        let mut got = [unread; K];
+        let mut status = preset_status();
+        let rc = unsafe {
+            if collective {
+                ffi::MPI_File_read_all(fh, got.as_mut_ptr().cast(), k, int32, &mut status)
+            } else {
+                ffi::MPI_File_read(fh, got.as_mut_ptr().cast(), k, int32, &mut status)
+            }
+        };
+        check(rc, rname);
+        assert_eq!(counts(&status, int32), (k, k), "{rname} counts");
+        assert_eq!(
+            file_position(fh),
+            region(call, next) + advance,
+            "{rname}: the pointer moved by K elements"
+        );
+        assert_eq!(
+            got.to_vec(),
+            written(next, call),
+            "{rname}: the next rank's values"
+        );
+    }
+
+    // 14d. `MPI_STATUS_IGNORE`: one write and one read; the data arrives.
+    check(
+        unsafe {
+            ffi::MPI_File_write_at(
+                fh,
+                region(4, rank),
+                written(rank, 4).as_ptr().cast(),
+                k,
+                int32,
+                ffi::RSMPI_STATUS_IGNORE(),
+            )
+        },
+        "MPI_File_write_at (STATUS_IGNORE)",
+    );
+    publish();
+    let mut got = [unread; K];
+    check(
+        unsafe {
+            ffi::MPI_File_read_at(
+                fh,
+                region(4, next),
+                got.as_mut_ptr().cast(),
+                k,
+                int32,
+                ffi::RSMPI_STATUS_IGNORE(),
+            )
+        },
+        "MPI_File_read_at (STATUS_IGNORE)",
+    );
+    assert_eq!(
+        got.to_vec(),
+        written(next, 4),
+        "read_at with STATUS_IGNORE: the next rank's values"
+    );
+
+    // 14e. A short read. The five regions end the file: every rank wrote `CALLS * K` elements
+    // from byte 0 on, with no gap, and that is more than the 100 bytes of step 10, so the size
+    // is exactly `CALLS * K * 4 * size`. Asking for `K` elements two before the end gives back
+    // the two that exist, with return code 0 (MPI-4.1 section 14.4.1: "the amount of data
+    // accessed will be the amount requested, unless an error is raised (or a read reaches the
+    // end of file)", so a program detects the end of file by the count being smaller). Only
+    // the count and the two elements are asserted: the standard says nothing about the buffer
+    // slots past them.
+    let end_of_file = (CALLS * K * size_of::<i32>() * size as usize) as ffi::MPI_Offset;
+    assert_eq!(file_size(fh), end_of_file, "the five regions end the file");
+    let mut got = [unread; K];
+    let mut status = preset_status();
+    check(
+        unsafe {
+            ffi::MPI_File_read_at(
+                fh,
+                end_of_file - 2 * size_of::<i32>() as ffi::MPI_Offset,
+                got.as_mut_ptr().cast(),
+                k,
+                int32,
+                &mut status,
+            )
+        },
+        "MPI_File_read_at (short)",
+    );
+    assert_eq!(counts(&status, int32), (2, 2), "short read counts");
+    let tail = written(size - 1, 4);
+    assert_eq!(
+        got[..2].to_vec(),
+        [tail[K - 2], tail[K - 1]],
+        "short read: the two elements that exist arrive"
+    );
+
+    // 15. Close (`fp`, in/out) writes `MPI_FILE_NULL`.
     file_close(&mut fh);
 
     // Delete is not collective: rank 0, once everyone has closed. Deleting again fails, and the
