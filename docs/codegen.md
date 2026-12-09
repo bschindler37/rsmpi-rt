@@ -36,9 +36,18 @@ MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of 
 `_write_at_all`), each listed with the scenario that tests it; a name is added there together with its test.
 The eight MPI-IO names are also `FILE_NAMES`, which takes the `MPI_File_*` keys of `STATUS_OUT` as it takes
 those of `OUT_HANDLE_KINDS`, so one table carries them. `MPI_Improbe` is hand-written, because its read-back
-and its `MPI_Message` out-handle depend on `flag`. Every other `MPI_Status` name (the MPI-IO split-collective
-`_end` and nonblocking calls, `MPI_Status_set_*`, the Fortran conversions) stays a stub with the reason in
-`coverage.md`; the status arrays are hand-written (below).
+and its `MPI_Message` out-handle depend on `flag`.
+The `sr` kind is a `*mut MPI_Status` that the library only modifies in place: the thunk passes the caller's
+status (`raw_ptr()`, or the family's `MPI_STATUS_IGNORE` for a null pointer, as `s` does) and reads nothing
+back. It is for `MPI_Status_set_elements`, `_set_elements_x` and `_set_cancelled`, the `STATUS_RAW` allowlist
+of `gen/classify_stubs.py` (scenario `status_set`): they change the library's hidden bytes and define no
+source, tag or error, so the `s` read-back would copy `raw`'s bytes over the caller's `MPI_SOURCE`, `MPI_TAG`
+and `MPI_ERROR`, which is harmless for a status that a call produced and wrong for one the caller filled in.
+`MPI_STATUS_IGNORE` is not a valid argument of these calls, and the thunk does not refuse it.
+The `MPI_Count` of `MPI_Status_set_elements_x` passes through like the other `MPI_Count` arguments.
+Every other `MPI_Status` name (the MPI-IO split-collective `_end` and nonblocking calls, the
+Fortran conversions) stays a stub with the reason in `coverage.md`; the status arrays are hand-written
+(below).
 The request calls are carried one by one (scenario `requests`): `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` are
 generated, with `request` as an `ho` entry of `OUT_HANDLE_KINDS` (it is the only out-handle, and it exists only
 when the call succeeded). `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` are hand-written, because the

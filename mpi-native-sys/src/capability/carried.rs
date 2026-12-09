@@ -290,6 +290,18 @@ pub static CARRIED: &[(&str, Backing)] = &[
         Backing::Symbol("MPI_Sendrecv_replace"),
     ),
     ("MPI_Ssend", Backing::Symbol("MPI_Ssend")),
+    (
+        "MPI_Status_set_cancelled",
+        Backing::Symbol("MPI_Status_set_cancelled"),
+    ),
+    (
+        "MPI_Status_set_elements",
+        Backing::Symbol("MPI_Status_set_elements"),
+    ),
+    (
+        "MPI_Status_set_elements_x",
+        Backing::Symbol("MPI_Status_set_elements_x"),
+    ),
     ("MPI_Test", Backing::Symbol("MPI_Test")),
     ("MPI_Test_cancelled", Backing::Symbol("MPI_Test_cancelled")),
     ("MPI_Testall", Backing::Symbol("MPI_Testall")),
@@ -911,9 +923,6 @@ pub static STUBS: &[&str] = &[
     "MPI_Startall",
     "MPI_Status_c2f",
     "MPI_Status_f2c",
-    "MPI_Status_set_cancelled",
-    "MPI_Status_set_elements",
-    "MPI_Status_set_elements_x",
     "MPI_Type_c2f",
     "MPI_Type_commit",
     "MPI_Type_contiguous",

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries `MPI_Status_set_elements`, `MPI_Status_set_elements_x` and `MPI_Status_set_cancelled`
+(generated). They use a new raw-only status kind, `sr`, of `thunk!`: the library gets the caller's status and
+nothing is read back, because the setters change the library's own bytes and define no source, tag or error
+(under the `s` kind the read-back would copy the library's bytes over a `MPI_SOURCE` and `MPI_TAG` that the
+caller had filled in). The generator opens them from a `STATUS_RAW` table of `gen/classify_stubs.py`, next to
+`STATUS_OUT`. The `status_set` scenario sets and reads back an element count, a count of `2^31 + 3` bytes (which
+does not fit in a `c_int`) and the cancelled flag on the status of a real receive, checks that the neutral source
+and tag stay as they were, and sets all three on a zeroed status whose public fields the caller pre-set. The
+`MPI_Status_c2f` and `MPI_Status_f2c` conversions stay stubs, with the other Fortran names.
+
 `mpi-native-sys` carries the status-array calls: `MPI_Waitall`, `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`,
 `MPI_Waitany` and `MPI_Testany` (hand-written), and `RSMPI_STATUSES_IGNORE` (the neutral null, translated to the
 family's own sentinel). The families' `MPI_Status` is 20, 24 or 32 bytes (new table field `Consts::status_size`,

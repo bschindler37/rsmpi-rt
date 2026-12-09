@@ -100,6 +100,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("status_out", status_out),
     ("requests", requests),
     ("status_arrays", status_arrays),
+    ("status_set", status_set),
     ("all_to_all_varcount", all_to_all_varcount),
     ("generated_thunks", generated_thunks),
     ("errors_return", errors_return),
@@ -1717,6 +1718,168 @@ fn status_arrays(comm: &SimpleCommunicator) {
     }
 }
 
+/// `MPI_Status_set_elements`, `_set_elements_x` and `_set_cancelled` (the generated `sr` kind),
+/// on a status that a real `MPI_Recv` filled. MPI-4.1 section 13.3 (Associating Information
+/// with Status) defines them: after `MPI_Status_set_elements(status, datatype, count)`
+/// a call to `MPI_Get_elements` returns `count` (and `MPI_Get_count` a compatible value, which
+/// for the same predefined datatype is `count`); the `_x` form is the same for
+/// `MPI_Get_elements_x`; after `MPI_Status_set_cancelled(status, flag)` `MPI_Test_cancelled`
+/// returns `flag`. The calls define no source, tag or error, so the neutral `MPI_SOURCE` and
+/// `MPI_TAG` must stay as they were. Rank `r` sends `3` values with the tag `1000 + 10 * r` to
+/// its successor.
+///
+/// Step 1 sets five elements, which differ from the three received and from the later values.
+/// Step 2 sets `2^31 + 3` bytes, which does not fit in a `c_int`; on MPICH the count then
+/// crosses into the high bits of the status word that also holds the cancelled flag
+/// (`count_hi_and_cancelled`). Step 3 sets the cancelled flag and clears it. Step 4 makes the
+/// same calls on a zeroed status whose public fields the caller set to `-12345`: a setter
+/// leaves them alone, which a read-back of the library's bytes (the `s` kind) would not.
+///
+/// `MPI_ERROR` is never asserted (undefined after a single-completion call, MPI-4.1 section
+/// 3.7.3).
+fn status_set(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    let rank = comm.rank();
+    if size < 2 {
+        // The ring needs a second rank; a send to oneself is not guaranteed to complete.
+        if rank == 0 {
+            println!("rank 0: status_set: NOT EXERCISED: needs at least 2 ranks");
+        }
+        return;
+    }
+    // The tag must stay far below the tag upper bound (at least 32767).
+    assert!(size <= 100, "status_set: at most 100 ranks");
+    let next = (rank + 1) % size;
+    let prev = (rank + size - 1) % size;
+    let tag = |src: i32| 1000 + 10 * src;
+    let int = i32::equivalent_datatype().as_raw();
+    let byte = ffi::RSMPI_BYTE();
+    // Rank 0 sends first and receives last, every other rank receives first, so every blocking
+    // send has a receiver on its way, as the standard needs.
+    let sent = [rank, 10 * rank + 1, 10 * rank + 2];
+    let send = || {
+        comm.process_at_rank(next)
+            .send_with_tag(&sent[..], tag(rank))
+    };
+    if rank == 0 {
+        send();
+    }
+    let mut got = [-1i32; 3];
+    let mut status = preset_status();
+    check(
+        unsafe {
+            ffi::MPI_Recv(
+                got.as_mut_ptr() as *mut c_void,
+                3,
+                int,
+                prev,
+                tag(prev),
+                comm.as_raw(),
+                &mut status,
+            )
+        },
+        "MPI_Recv",
+    );
+    if rank != 0 {
+        send();
+    }
+    assert_eq!(got, [prev, 10 * prev + 1, 10 * prev + 2], "payload");
+    assert_eq!(status.MPI_SOURCE, prev, "Recv source");
+    assert_eq!(status.MPI_TAG, tag(prev), "Recv tag");
+    let received = |status: &ffi::MPI_Status, what: &str| {
+        assert_eq!(status.MPI_SOURCE, prev, "{what}: source untouched");
+        assert_eq!(status.MPI_TAG, tag(prev), "{what}: tag untouched");
+    };
+    let count_and_elements = |status: &ffi::MPI_Status| -> (c_int, c_int) {
+        let (mut count, mut elements): (c_int, c_int) = (-1, -1);
+        check(
+            unsafe { ffi::MPI_Get_count(status, int, &mut count) },
+            "MPI_Get_count",
+        );
+        check(
+            unsafe { ffi::MPI_Get_elements(status, int, &mut elements) },
+            "MPI_Get_elements",
+        );
+        (count, elements)
+    };
+    let cancelled = |status: &ffi::MPI_Status| -> bool {
+        let mut flag: c_int = -1;
+        check(
+            unsafe { ffi::MPI_Test_cancelled(status, &mut flag) },
+            "MPI_Test_cancelled",
+        );
+        flag != 0
+    };
+    assert_eq!(count_and_elements(&status), (3, 3), "received count");
+    assert!(!cancelled(&status), "received status is not cancelled");
+
+    // 1. Five `i32` elements.
+    check(
+        unsafe { ffi::MPI_Status_set_elements(&mut status, int, 5) },
+        "MPI_Status_set_elements",
+    );
+    assert_eq!(count_and_elements(&status), (5, 5), "set_elements");
+    received(&status, "set_elements");
+
+    // 2. `2^31 + 3` bytes, computed in 64 bits: more than `c_int` holds.
+    let big: ffi::MPI_Count = (1 << 31) + 3;
+    assert!(
+        big > ffi::MPI_Count::from(c_int::MAX),
+        "count exceeds c_int"
+    );
+    check(
+        unsafe { ffi::MPI_Status_set_elements_x(&mut status, byte, big) },
+        "MPI_Status_set_elements_x",
+    );
+    let mut elements_x: ffi::MPI_Count = -1;
+    check(
+        unsafe { ffi::MPI_Get_elements_x(&status, byte, &mut elements_x) },
+        "MPI_Get_elements_x",
+    );
+    assert_eq!(elements_x, big, "set_elements_x");
+    received(&status, "set_elements_x");
+
+    // 3. The cancelled flag, set and cleared.
+    check(
+        unsafe { ffi::MPI_Status_set_cancelled(&mut status, 1) },
+        "MPI_Status_set_cancelled (1)",
+    );
+    assert!(cancelled(&status), "cancelled after set_cancelled(1)");
+    received(&status, "set_cancelled(1)");
+    check(
+        unsafe { ffi::MPI_Status_set_cancelled(&mut status, 0) },
+        "MPI_Status_set_cancelled (0)",
+    );
+    assert!(!cancelled(&status), "not cancelled after set_cancelled(0)");
+    received(&status, "set_cancelled(0)");
+
+    // 4. A zeroed status with caller-set public fields: the setters leave them alone.
+    let mut status = preset_status();
+    let unset = |status: &ffi::MPI_Status, what: &str| {
+        assert_eq!(status.MPI_SOURCE, -12345, "{what}: source untouched");
+        assert_eq!(status.MPI_TAG, -12345, "{what}: tag untouched");
+        assert_eq!(status.MPI_ERROR, -12345, "{what}: error untouched");
+    };
+    check(
+        unsafe { ffi::MPI_Status_set_elements(&mut status, int, 7) },
+        "MPI_Status_set_elements (preset)",
+    );
+    assert_eq!(count_and_elements(&status), (7, 7), "preset set_elements");
+    unset(&status, "preset set_elements");
+    check(
+        unsafe { ffi::MPI_Status_set_elements_x(&mut status, byte, big) },
+        "MPI_Status_set_elements_x (preset)",
+    );
+    unset(&status, "preset set_elements_x");
+    check(
+        unsafe { ffi::MPI_Status_set_cancelled(&mut status, 1) },
+        "MPI_Status_set_cancelled (preset)",
+    );
+    assert!(cancelled(&status), "preset cancelled");
+    unset(&status, "preset set_cancelled");
+    comm.barrier();
+}
+
 /// Rank `r` sends `(r + d) % 3 + 1` values to rank `d`; value `k` is `r * 1000 + d * 10 + k`
 /// plus one half, so a misplaced displacement or a wrong datatype changes the result.
 fn all_to_all_varcount(comm: &SimpleCommunicator) {
@@ -2662,6 +2825,10 @@ fn mpi_io(comm: &SimpleCommunicator) {
     // datatype entries and of predefined elements accessed can be extracted with
     // `MPI_GET_COUNT` and `MPI_GET_ELEMENTS`).
     assert!(size <= 100, "mpi_io: at most 100 ranks (the value layout)");
+    // `value` stays injective up to 100 ranks: `j < K = 5` is below the rank radix 1000, so two
+    // values with the same `j` differ by `100_000 * dc + 1000 * dr`, which is zero only for
+    // `dr = -100 * dc`. At exactly 100 ranks the largest rank term (`1000 * 100`) reaches one call
+    // block (`100_000`), yet `|dr| <= 99` rules that out; a 101st rank would collide.
     check(
         unsafe {
             ffi::MPI_File_set_view(
