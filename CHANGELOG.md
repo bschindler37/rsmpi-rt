@@ -7,7 +7,7 @@
 family's own sentinel). The families' `MPI_Status` is 20, 24 or 32 bytes (new table field `Consts::status_size`,
 header sources in `consts.rs`) and the neutral one 80, so the library gets a scratch status array in its own
 layout, copied in before and out after the call, and an MPICH request array narrowed to `int` and written back
-for every element whatever the return code is. The scratch helper keeps up to 16 requests or statuses inline and
+for every element whatever the return code is. The scratch helper keeps up to 16 requests or 16 statuses inline and
 allocates only above that. `MPI_SOURCE` and `MPI_TAG` are read from the elements the call defines (compact
 first `outcount` for `MPI_Waitsome`/`MPI_Testsome`), also under `MPI_ERR_IN_STATUS`, which is matched by raw
 code or by class; `MPI_ERROR` is copied only under `MPI_ERR_IN_STATUS` (MPI-4.1 section 3.2.5), unlike the
