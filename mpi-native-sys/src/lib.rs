@@ -195,9 +195,8 @@ mod tests {
             "Iallgather" => MPI_Iallgather(
                 std::ptr::null(), 0, 0, std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut(),
             ),
-            // Neighbours of `MPI_Wait` and `MPI_Test`: the status-array completions and the
-            // calls that free or cancel a request stay stubs.
-            "Waitall" => MPI_Waitall(0, std::ptr::null_mut(), std::ptr::null_mut()),
+            // Neighbours of `MPI_Wait` and `MPI_Test`: the calls that free or cancel a request
+            // stay stubs.
             "Request_free" => MPI_Request_free(std::ptr::null_mut()),
             "Cancel" => MPI_Cancel(std::ptr::null_mut()),
             // Neighbours of `MPI_Alltoallv`.

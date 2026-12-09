@@ -49,6 +49,25 @@ through, so the caller sees whatever the library wrote); this differs from `ho`/
 when the call returned 0. What a library leaves in the request after a failed completion is not defined by the
 standard, so that branch is reasoned and no test asserts it. `MPI_Request_get_status` takes the request by value
 and does not free it.
+The calls that complete several requests are hand-written too (scenario `status_arrays`): `MPI_Waitall`,
+`MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`, `MPI_Waitany` and `MPI_Testany`. The neutral `MPI_Status` has a
+stride of 80 bytes and the families' `MPI_Status` 20 (MPICH), 24 (Open MPI) and 32 (standard ABI), the value
+`Consts::status_size`, so the library never gets the caller's array: it gets a scratch array in its own layout,
+into which each element's first `status_size` bytes are copied before the call and from which they are
+copied back after it (an element the library does not write keeps its bytes). `MPI_SOURCE` and `MPI_TAG` are read
+out of the elements the call defines: all of them for `MPI_Waitall`, and for `MPI_Testall` only when every
+request completed; the first `outcount` (compact, not by request index) for `MPI_Waitsome` and
+`MPI_Testsome`; in each case also when the call returned a code of the class `MPI_ERR_IN_STATUS`. `MPI_ERROR` is
+copied **only** under `MPI_ERR_IN_STATUS`: MPI-4.1 section 3.2.5 says the field is updated if and only if the
+call returns that class, so under a successful call the caller's value stays. The class is recognised by the
+raw code, or else through `MPI_Error_class`. A null status array is `MPI_STATUSES_IGNORE`, passed as the
+family's own sentinel (`Consts::status_ignore`, the same value as `MPI_STATUS_IGNORE`) with no scratch and no
+copy-out; `RSMPI_STATUSES_IGNORE` is the neutral null. `MPI_Waitany` and `MPI_Testany` take one status like
+`MPI_Wait` and `MPI_Test`. The MPICH arm narrows the request array to `c_int` and writes it back for every
+element whatever the return code is, like `MPI_Wait`; the pointer families pass the caller's array through. Both
+scratch arrays use one helper (`Scratch` in `functions.rs`): up to 16 requests or 16 statuses of the largest
+family they live in an inline buffer, above that on the heap, so the polling loops of `MPI_Waitany` and
+`MPI_Testsome` do not allocate for a small array.
 Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers that are not in
 `STATUS_OUT`, single-handle out-pointers that are not in the `OUT_HANDLE_KINDS` table, `MPI_Fint` or an `MPI_File` that is not in
 `FILE_NAMES`, or are `MPIX_*` extensions (a missing

@@ -1142,35 +1142,6 @@ pub unsafe fn MPI_Status_set_elements_x(
     crate::stub("MPI_Status_set_elements_x")
 }
 
-pub unsafe fn MPI_Testall(
-    count: c_int,
-    array_of_requests: *mut MPI_Request,
-    flag: *mut c_int,
-    array_of_statuses: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Testall")
-}
-
-pub unsafe fn MPI_Testany(
-    count: c_int,
-    array_of_requests: *mut MPI_Request,
-    index: *mut c_int,
-    flag: *mut c_int,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Testany")
-}
-
-pub unsafe fn MPI_Testsome(
-    incount: c_int,
-    array_of_requests: *mut MPI_Request,
-    outcount: *mut c_int,
-    array_of_indices: *mut c_int,
-    array_of_statuses: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Testsome")
-}
-
 pub unsafe fn MPI_Type_c2f(datatype: MPI_Datatype) -> MPI_Fint {
     crate::stub("MPI_Type_c2f")
 }
@@ -1354,33 +1325,6 @@ pub unsafe fn MPI_Type_vector(
     newtype: *mut MPI_Datatype,
 ) -> c_int {
     crate::stub("MPI_Type_vector")
-}
-
-pub unsafe fn MPI_Waitall(
-    count: c_int,
-    array_of_requests: *mut MPI_Request,
-    array_of_statuses: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Waitall")
-}
-
-pub unsafe fn MPI_Waitany(
-    count: c_int,
-    array_of_requests: *mut MPI_Request,
-    index: *mut c_int,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Waitany")
-}
-
-pub unsafe fn MPI_Waitsome(
-    incount: c_int,
-    array_of_requests: *mut MPI_Request,
-    outcount: *mut c_int,
-    array_of_indices: *mut c_int,
-    array_of_statuses: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_Waitsome")
 }
 
 pub unsafe fn MPI_Win_allocate(
@@ -1886,14 +1830,6 @@ pub fn RSMPI_ROOT() -> c_int {
 
 pub fn RSMPI_ROOT_fn() -> c_int {
     crate::stub("RSMPI_ROOT_fn")
-}
-
-pub fn RSMPI_STATUSES_IGNORE() -> *mut MPI_Status {
-    crate::stub("RSMPI_STATUSES_IGNORE")
-}
-
-pub fn RSMPI_STATUSES_IGNORE_fn() -> *mut MPI_Status {
-    crate::stub("RSMPI_STATUSES_IGNORE_fn")
 }
 
 pub fn RSMPI_TYPE_DUP_FN() -> MPI_Type_copy_attr_function {
