@@ -104,12 +104,37 @@ OUT_HANDLE_KINDS = {
     "MPI_File_get_info": {"info_used": "ho"},
     "MPI_File_get_view": {"etype": "ho", "filetype": "ho"},
     "MPI_File_get_errhandler": {"errhandler": "ho"},
-    # Request producers (scenario `requests`). The request is the only out-handle, written only
-    # when the call succeeded: on failure no request exists. `MPI_Wait` and `MPI_Test` take the
-    # request in and out and are hand-written (`functions.rs`).
+    # Request producers (scenarios `requests` and `nonblocking_collectives`). The request is the
+    # only out-handle, written only when the call succeeded: on failure no request exists.
+    # `MPI_Wait` and `MPI_Test` take the request in and out and are hand-written (`functions.rs`).
     "MPI_Isend": {"request": "ho"},
     "MPI_Irecv": {"request": "ho"},
     "MPI_Issend": {"request": "ho"},
+    "MPI_Iallgather": {"request": "ho"},
+    "MPI_Iallgatherv": {"request": "ho"},
+    "MPI_Iallreduce": {"request": "ho"},
+    "MPI_Ialltoall": {"request": "ho"},
+    "MPI_Ialltoallv": {"request": "ho"},
+    "MPI_Ibarrier": {"request": "ho"},
+    "MPI_Ibcast": {"request": "ho"},
+    "MPI_Iexscan": {"request": "ho"},
+    "MPI_Igather": {"request": "ho"},
+    "MPI_Igatherv": {"request": "ho"},
+    "MPI_Ireduce": {"request": "ho"},
+    "MPI_Ireduce_scatter": {"request": "ho"},
+    "MPI_Ireduce_scatter_block": {"request": "ho"},
+    "MPI_Iscan": {"request": "ho"},
+    "MPI_Iscatter": {"request": "ho"},
+    "MPI_Iscatterv": {"request": "ho"},
+    "MPI_Ineighbor_allgather": {"request": "ho"},
+    "MPI_Ineighbor_allgatherv": {"request": "ho"},
+    "MPI_Ineighbor_alltoall": {"request": "ho"},
+    "MPI_Ineighbor_alltoallv": {"request": "ho"},
+    # `MPI_Comm_idup` also writes `newcomm`. The MPICH arm copies its `c_int` slot when the call
+    # returns, which is right because MPICH's binding publishes `*newcomm` before returning; the
+    # pointer families pass the caller's pointer through, so when they write does not matter. The
+    # communicator is usable only after the request completed (scenario `nonblocking_collectives`).
+    "MPI_Comm_idup": {"newcomm": "ho", "request": "ho"},
 }
 
 # The `status-out` names the generator opens, each with the scenario of `tests/native_collectives.rs`

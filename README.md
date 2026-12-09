@@ -110,7 +110,10 @@ in its own layout (the families' `MPI_Status` is 20, 24 or 32 bytes, the neutral
 array narrowed to `int`, and both are copied back. `MPI_Status_set_elements`, `_set_elements_x` and
 `_set_cancelled` are carried as well (scenario `status_set`): they change the library's own bytes of a status
 and define no source, tag or error, so the thunk passes the caller's status to the library and reads nothing
-back. Every other call that writes an `MPI_Status` or takes a request stays a stub: `MPI_Request_free`,
+back. The nonblocking collectives produce a request as well: the sixteen `MPI_I*` collectives, the four
+`MPI_Ineighbor_*` forms without `w` and `MPI_Comm_idup` are carried (scenario `nonblocking_collectives`), while
+`MPI_Ialltoallw` and `MPI_Ineighbor_alltoallw` stay stubs until the datatype arrays have a handle-array path.
+Every other call that writes an `MPI_Status` or takes a request stays a stub: `MPI_Request_free`,
 `MPI_Cancel` and the persistent requests are not carried, and `MPI_Status_c2f`/`_f2c` (the Fortran
 conversion) are not carried yet.
 MPI-IO is carried for the file calls that take or write no status, and for the eight blocking data-access
