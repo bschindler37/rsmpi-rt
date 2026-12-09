@@ -196,7 +196,8 @@ mod tests {
                 std::ptr::null(), 0, 0, std::ptr::null_mut(), 0, 0, 0, std::ptr::null_mut(),
             ),
             // Neighbours of `MPI_Wait` and `MPI_Test`: the calls that free or cancel a request
-            // stay stubs.
+            // and the persistent starts stay stubs.
+            "Startall" => MPI_Startall(0, std::ptr::null_mut()),
             "Request_free" => MPI_Request_free(std::ptr::null_mut()),
             "Cancel" => MPI_Cancel(std::ptr::null_mut()),
             // Neighbours of `MPI_Alltoallv`.

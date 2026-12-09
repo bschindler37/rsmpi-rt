@@ -705,8 +705,7 @@ pub unsafe fn MPI_Request_get_status(
 ///
 /// `MPI_Waitany` and `MPI_Testsome` sit in polling loops, so a heap allocation per call is the one
 /// real cost of the backend; the request narrowing (MPICH, `c_int`) and the status copy-in and
-/// copy-out (bytes, as `u64` words so the library gets an 8-byte-aligned array) both use this one
-/// helper, and nothing else allocates on the call path. The elements start uninitialised.
+/// copy-out (one 32-byte slot per status) both use this one helper, and nothing else allocates on the call path. The elements start uninitialised.
 pub(crate) struct Scratch<T: Copy, const N: usize> {
     inline: [MaybeUninit<T>; N],
     heap: Vec<MaybeUninit<T>>,
@@ -744,12 +743,19 @@ impl<T: Copy, const N: usize> Scratch<T, N> {
     }
 }
 
-/// Requests per call that need no heap allocation: a halo exchange posts a handful of requests
-/// (4 to 26 neighbours in 2D and 3D), and this many `c_int`s are 64 bytes of stack.
+/// Requests (and statuses) per call that need no heap allocation: a halo exchange posts a handful
+/// of requests (4 to 26 neighbours in 2D and 3D), and 16 `c_int`s are 64 bytes of stack.
 const REQUEST_SCRATCH: usize = 16;
-/// Statuses per call that need no heap allocation: the same 16, at the largest family's 32
-/// bytes each, as `u64` words (512 bytes of stack).
-const STATUS_SCRATCH_WORDS: usize = REQUEST_SCRATCH * 32 / 8;
+/// One status of the scratch array: room for the largest family's `MPI_Status` (32 bytes, the
+/// standard ABI), in `u64`s so that the library gets an 8-byte-aligned array. The scratch has one
+/// slot per status, so "16 statuses" means the same on every family (512 bytes of stack).
+type StatusSlot = [u64; 4];
+const _: () = {
+    use crate::consts::{MPICH_STATUS, OPEN_MPI_STATUS, STANDARD_ABI_STATUS};
+    assert!(MPICH_STATUS.size <= std::mem::size_of::<StatusSlot>());
+    assert!(OPEN_MPI_STATUS.size <= std::mem::size_of::<StatusSlot>());
+    assert!(STANDARD_ABI_STATUS.size <= std::mem::size_of::<StatusSlot>());
+};
 
 /// The element count of an array argument: a negative `count` is the library's to reject, so it
 /// is no elements here.
@@ -787,7 +793,7 @@ unsafe fn is_err_in_status(lib: &Loaded, rc: c_int) -> bool {
 ///
 /// [`finish`]: StatusScratch::finish
 struct StatusScratch {
-    buf: Scratch<u64, STATUS_SCRATCH_WORDS>,
+    buf: Scratch<StatusSlot, REQUEST_SCRATCH>,
     caller: *mut MPI_Status,
     n: usize,
 }
@@ -805,7 +811,9 @@ impl StatusScratch {
         }
         let size = lib.consts.status_size;
         let bytes = n.checked_mul(size).ok_or(lib.consts.err_arg)?;
-        let mut buf = Scratch::<u64, STATUS_SCRATCH_WORDS>::new(bytes.div_ceil(8));
+        // `bytes <= 32 * n`: the slots are the size of the largest status.
+        debug_assert!(bytes <= n * std::mem::size_of::<StatusSlot>());
+        let mut buf = Scratch::<StatusSlot, REQUEST_SCRATCH>::new(n);
         let base = buf.as_mut_ptr().cast::<u8>();
         for i in 0..n {
             // SAFETY: `i < n`, so `i * size + size <= n * size <= 8 * words`, and the caller's
@@ -1383,7 +1391,8 @@ mod tests {
         // does not.
         assert!(Scratch::<c_int, REQUEST_SCRATCH>::new(REQUEST_SCRATCH).is_inline());
         assert!(!Scratch::<c_int, REQUEST_SCRATCH>::new(REQUEST_SCRATCH + 1).is_inline());
-        assert!(Scratch::<u64, STATUS_SCRATCH_WORDS>::new(REQUEST_SCRATCH * 32 / 8).is_inline());
+        assert!(Scratch::<StatusSlot, REQUEST_SCRATCH>::new(REQUEST_SCRATCH).is_inline());
+        assert!(!Scratch::<StatusSlot, REQUEST_SCRATCH>::new(REQUEST_SCRATCH + 1).is_inline());
     }
 
     /// The out-handle thunks keep the neutral signature of their panic stubs, and the `ho` and

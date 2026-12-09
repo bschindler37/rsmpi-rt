@@ -1297,7 +1297,7 @@ fn is_preset(status: &ffi::MPI_Status) -> bool {
 /// Steps: 1 `Waitall`, 2 `Testall`, 3 `Waitsome` and `Testsome` (the first round is determined
 /// by sending only message 2), 4 `Waitany` and `Testany`, 5 `Waitall` with `MPI_STATUSES_IGNORE`,
 /// 6 `Waitall` with a truncated receive (a completion with `MPI_ERR_IN_STATUS`), 7 `Waitall` over
-/// more requests than the inline scratch of the backend holds.
+/// more requests than the 16 the backend keeps inline.
 ///
 /// `MPI_ERROR` is asserted only where the standard defines it (MPI-4.1 section 3.2.5): it is
 /// updated if and only if the call returns `MPI_ERR_IN_STATUS`, so under a successful call the
@@ -1601,13 +1601,18 @@ fn status_arrays(comm: &SimpleCommunicator) {
     comm.barrier();
 
     // Step 6, `MPI_Waitall([fits, truncated])` under `MPI_ERRORS_RETURN` on a duplicate (freed on
-    // return, so no other scenario sees the handler). An overflowing receive is erroneous and
+    // return) and on `MPI_COMM_WORLD` and `MPI_COMM_SELF` (restored on return and on unwind), so no
+    // other scenario sees a non-fatal handler. An overflowing receive is erroneous and
     // the standard mandates no behaviour for it (MPI-4.1 section 3.2.4), so this step rests on
     // the measurement of the CI libraries: `rc` is of the class `MPI_ERR_IN_STATUS`, the
     // `MPI_ERROR` of the first status is `MPI_SUCCESS` and that of the second is of the class
     // `MPI_ERR_TRUNCATE`. Classes are compared through `MPI_Error_class`, never raw values, which
     // differ per family. No request state is asserted.
     {
+        // MPICH reports `MPI_ERR_IN_STATUS` of a request array through the handler of
+        // `MPI_COMM_WORLD`, Open MPI through the one of the request's communicator: both are
+        // switched, and put back on drop, also while a failed assertion unwinds.
+        let _errors_return = ErrorsReturn::set();
         let dup = comm.duplicate();
         let dup_raw = dup.as_raw();
         check(
@@ -1655,8 +1660,10 @@ fn status_arrays(comm: &SimpleCommunicator) {
     }
     comm.barrier();
 
-    // Step 7, `MPI_Waitall` over more requests than the inline scratch of the backend holds, so
-    // the heap path is exercised on every library: one `i32` per message, tag `k`.
+    // Step 7, `MPI_Waitall` over more requests than the 16 the backend keeps inline (`Scratch` in
+    // `functions.rs`: 16 requests, and 16 statuses of 32 bytes each, so the count decides, not the
+    // family's status size): the status copy takes the heap path on every library, and the
+    // request narrowing too on MPICH. One `i32` per message, a tag of its own per message.
     {
         const MANY: usize = 20;
         // Every message of a source has a tag of its own, 20000 + k.

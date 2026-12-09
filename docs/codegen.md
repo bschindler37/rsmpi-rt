@@ -62,9 +62,9 @@ family's own sentinel (`Consts::status_ignore`, the same value as `MPI_STATUS_IG
 copy-out; `RSMPI_STATUSES_IGNORE` is the neutral null. `MPI_Waitany` and `MPI_Testany` take one status like
 `MPI_Wait` and `MPI_Test`. The MPICH arm narrows the request array to `c_int` and writes it back for every
 element whatever the return code is, like `MPI_Wait`; the pointer families pass the caller's array through. Both
-scratch arrays use one helper (`Scratch` in `functions.rs`): up to 16 requests or 16 statuses of the largest
-family they live in an inline buffer, above that on the heap, so the polling loops of `MPI_Waitany` and
-`MPI_Testsome` do not allocate for a small array.
+scratch arrays use one helper (`Scratch` in `functions.rs`): an array of up to 16 requests or 16 statuses (one
+32-byte slot each, the size of the largest family's status) lives in an inline buffer and a longer one on the heap,
+so the polling loops of `MPI_Waitany` and `MPI_Testsome` do not allocate for a small array.
 Names stay stubs when they take callbacks, handle arrays, `MPI_Status` out-pointers that are not in
 `STATUS_OUT`, single-handle out-pointers that are not in the `OUT_HANDLE_KINDS` table, `MPI_Fint` or an `MPI_File` that is not in
 `FILE_NAMES`, or are `MPIX_*` extensions (a missing
