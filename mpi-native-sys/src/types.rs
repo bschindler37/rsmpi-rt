@@ -83,4 +83,18 @@ const _: () = {
     // Standard ABI: SOURCE@0, TAG@4, ERROR@8, internal[5] (32 bytes).
     assert!(12 + 20 <= STATUS_BYTES);
     assert!(std::mem::align_of::<MPI_Status>() == 8);
+
+    // Every family's status fits the neutral buffer, and each field lies inside its status (the
+    // status arrays copy `size` bytes per element and read the fields at these offsets).
+    use crate::consts::{MPICH_STATUS, OPEN_MPI_STATUS, STANDARD_ABI_STATUS};
+    let layouts = [MPICH_STATUS, OPEN_MPI_STATUS, STANDARD_ABI_STATUS];
+    let mut i = 0;
+    while i < layouts.len() {
+        let l = layouts[i];
+        assert!(l.size <= STATUS_BYTES);
+        assert!(l.offsets.0 + 4 <= l.size);
+        assert!(l.offsets.1 + 4 <= l.size);
+        assert!(l.offsets.2 + 4 <= l.size);
+        i += 1;
+    }
 };

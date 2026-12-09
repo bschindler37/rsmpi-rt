@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the status-array calls: `MPI_Waitall`, `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`,
+`MPI_Waitany` and `MPI_Testany` (hand-written), and `RSMPI_STATUSES_IGNORE` (the neutral null, translated to the
+family's own sentinel). The families' `MPI_Status` is 20, 24 or 32 bytes (new table field `Consts::status_size`,
+header sources in `consts.rs`) and the neutral one 80, so the library gets a scratch status array in its own
+layout, copied in before and out after the call, and an MPICH request array narrowed to `int` and written back
+for every element whatever the return code is. The scratch helper keeps up to 16 requests or statuses inline and
+allocates only above that. `MPI_SOURCE` and `MPI_TAG` are read from the elements the call defines (compact
+first `outcount` for `MPI_Waitsome`/`MPI_Testsome`), also under `MPI_ERR_IN_STATUS`, which is matched by raw
+code or by class; `MPI_ERROR` is copied only under `MPI_ERR_IN_STATUS` (MPI-4.1 section 3.2.5), unlike the
+single-status calls. The new `status_arrays` scenario checks each call element by element, `MPI_ERROR` under
+success and under a truncated receive (which the standard calls erroneous, so that step rests on a
+measurement), and a call over more requests than the inline buffer holds. Still stubs: `MPI_Request_free`,
+`MPI_Cancel` and the persistent requests.
+
 `mpi-native-sys` carries the single-request calls: `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` (generated;
 `request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only when the call succeeded, because on failure no
 request exists) and `MPI_Wait`, `MPI_Test` and `MPI_Request_get_status` (hand-written). The status is read back
@@ -12,8 +26,7 @@ through, and the MPICH arm copies its `c_int` slot (which starts from the caller
 unconditionally to match. That differs from `ho`/`hio`, which copy only on success; the branch for a nonzero
 return code is reasoned, not shown by a test, because the standard does not say what the request is after a
 failed completion. The new `requests` scenario exercises all six, through the safe layer where it exists. Still
-stubs: the status-array calls (`MPI_Waitall` and the others), `MPI_Request_free`, `MPI_Cancel` and the
-persistent requests.
+stubs: `MPI_Request_free`, `MPI_Cancel` and the persistent requests.
 
 The `mpi_io` scenario of `tests/native_collectives.rs` checks `MPI_File_preallocate` on each rank's
 own file over `MPI_COMM_SELF` instead of on the shared file

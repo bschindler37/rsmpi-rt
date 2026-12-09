@@ -13,6 +13,7 @@
 
 use std::{
     ffi::{c_void, CString},
+    mem::MaybeUninit,
     os::raw::{c_char, c_double, c_int},
     sync::OnceLock,
 };
@@ -699,6 +700,527 @@ pub unsafe fn MPI_Request_get_status(
     rc
 }
 
+/// A scratch array of `len` elements of `T` that allocates only when it has to: an inline buffer
+/// of `N` elements when `len <= N`, a heap `Vec` above that.
+///
+/// `MPI_Waitany` and `MPI_Testsome` sit in polling loops, so a heap allocation per call is the one
+/// real cost of the backend; the request narrowing (MPICH, `c_int`) and the status copy-in and
+/// copy-out (bytes, as `u64` words so the library gets an 8-byte-aligned array) both use this one
+/// helper, and nothing else allocates on the call path. The elements start uninitialised.
+pub(crate) struct Scratch<T: Copy, const N: usize> {
+    inline: [MaybeUninit<T>; N],
+    heap: Vec<MaybeUninit<T>>,
+    len: usize,
+}
+
+impl<T: Copy, const N: usize> Scratch<T, N> {
+    /// A scratch of `len` uninitialised elements. `Vec::new` does not allocate, so the inline
+    /// case touches the heap not at all.
+    pub(crate) fn new(len: usize) -> Self {
+        // SAFETY: an array of `MaybeUninit` needs no initialisation.
+        let inline = unsafe { MaybeUninit::<[MaybeUninit<T>; N]>::uninit().assume_init() };
+        let mut heap = Vec::new();
+        if len > N {
+            heap.reserve_exact(len);
+            // SAFETY: `MaybeUninit<T>` has no validity requirement and the capacity is reserved.
+            unsafe { heap.set_len(len) };
+        }
+        Scratch { inline, heap, len }
+    }
+
+    /// Whether the elements live in the inline buffer.
+    pub(crate) fn is_inline(&self) -> bool {
+        self.len <= N
+    }
+
+    /// The first element. Valid for `len` elements for as long as `self` is neither moved nor
+    /// dropped.
+    pub(crate) fn as_mut_ptr(&mut self) -> *mut T {
+        if self.is_inline() {
+            self.inline.as_mut_ptr().cast()
+        } else {
+            self.heap.as_mut_ptr().cast()
+        }
+    }
+}
+
+/// Requests per call that need no heap allocation: a halo exchange posts a handful of requests
+/// (4 to 26 neighbours in 2D and 3D), and this many `c_int`s are 64 bytes of stack.
+const REQUEST_SCRATCH: usize = 16;
+/// Statuses per call that need no heap allocation: the same 16, at the largest family's 32
+/// bytes each, as `u64` words (512 bytes of stack).
+const STATUS_SCRATCH_WORDS: usize = REQUEST_SCRATCH * 32 / 8;
+
+/// The element count of an array argument: a negative `count` is the library's to reject, so it
+/// is no elements here.
+#[inline]
+fn array_len(count: c_int) -> usize {
+    usize::try_from(count).unwrap_or(0)
+}
+
+/// Whether `rc` belongs to the class `MPI_ERR_IN_STATUS`: the call completed (or tried to
+/// complete) several requests and the per-request outcome is in each status's `MPI_ERROR`
+/// (MPI-4.1 section 3.7.5). The raw code is compared first; otherwise `MPI_Error_class` maps it
+/// to its class, because section 3.7.3 speaks of "error codes belonging to the error class
+/// MPI_ERR_IN_STATUS", which the library may return as a code of its own. Never true for `0`.
+unsafe fn is_err_in_status(lib: &Loaded, rc: c_int) -> bool {
+    if rc == 0 {
+        return false;
+    }
+    if rc == lib.consts.err_in_status {
+        return true;
+    }
+    let mut class: c_int = 0;
+    MPI_Error_class(rc, &mut class) == 0 && class == lib.consts.err_in_status
+}
+
+/// The status array of one `MPI_Wait*`/`MPI_Test*` call, in the family's layout.
+///
+/// The neutral `MPI_Status` has a stride of 80 bytes and the families' `MPI_Status` 20, 24 and 32,
+/// so the caller's array cannot be handed to the library in any family: the library gets a
+/// scratch array at its own stride. [`StatusScratch::begin`] copies each caller element's first
+/// `status_size` bytes in, so an element the library does not write (an incomplete request of
+/// `MPI_Waitsome`, a `MPI_Testall` that is not done) keeps the bytes it had; [`finish`] copies
+/// them back and reads `MPI_SOURCE` and `MPI_TAG` out of the elements the call defines. A null
+/// caller array is `MPI_STATUSES_IGNORE`, which the library gets as its own sentinel with no
+/// scratch and no copy-out.
+///
+/// [`finish`]: StatusScratch::finish
+struct StatusScratch {
+    buf: Scratch<u64, STATUS_SCRATCH_WORDS>,
+    caller: *mut MPI_Status,
+    n: usize,
+}
+
+impl StatusScratch {
+    /// Copy `n` caller statuses in. The scratch size is `n * status_size`; `Err(MPI_ERR_ARG)`
+    /// if that overflows `usize` (it cannot on a 64-bit target, but the arithmetic stays checked).
+    unsafe fn begin(lib: &Loaded, caller: *mut MPI_Status, n: usize) -> Result<Self, c_int> {
+        if caller.is_null() {
+            return Ok(StatusScratch {
+                buf: Scratch::new(0),
+                caller,
+                n: 0,
+            });
+        }
+        let size = lib.consts.status_size;
+        let bytes = n.checked_mul(size).ok_or(lib.consts.err_arg)?;
+        let mut buf = Scratch::<u64, STATUS_SCRATCH_WORDS>::new(bytes.div_ceil(8));
+        let base = buf.as_mut_ptr().cast::<u8>();
+        for i in 0..n {
+            // SAFETY: `i < n`, so `i * size + size <= n * size <= 8 * words`, and the caller's
+            // `raw` holds at least `size` bytes (`consts.rs`, asserted in `types.rs`). The bytes
+            // are copied, never read as integers.
+            std::ptr::copy_nonoverlapping(
+                (*caller.add(i)).raw_const_ptr().cast::<u8>(),
+                base.add(i * size),
+                size,
+            );
+        }
+        Ok(StatusScratch { buf, caller, n })
+    }
+
+    /// The status argument for the library: its own `MPI_STATUSES_IGNORE`, or the scratch.
+    fn arg(&mut self, lib: &Loaded) -> *mut c_void {
+        if self.caller.is_null() {
+            lib.consts.status_ignore as *mut c_void
+        } else {
+            self.buf.as_mut_ptr().cast()
+        }
+    }
+
+    /// Copy the scratch back into the caller's statuses, then read `MPI_SOURCE` and `MPI_TAG`
+    /// out of the first `fields` of them (the elements the call defines, clamped to the array),
+    /// and `MPI_ERROR` as well only when `with_error`: the field is "updated if and only if such
+    /// function returns with an error code of MPI_ERR_IN_STATUS" (MPI-4.1 section 3.2.5), so
+    /// under `rc == 0` the caller's `MPI_ERROR` stays as it was.
+    unsafe fn finish(mut self, lib: &Loaded, fields: usize, with_error: bool) {
+        if self.caller.is_null() {
+            return;
+        }
+        let size = lib.consts.status_size;
+        let base = self.buf.as_mut_ptr().cast::<u8>().cast_const();
+        for i in 0..self.n {
+            // SAFETY: the scratch holds `n * size` initialised bytes (copied in by `begin`).
+            std::ptr::copy_nonoverlapping(
+                base.add(i * size),
+                (*self.caller.add(i)).raw_ptr().cast::<u8>(),
+                size,
+            );
+        }
+        let (s, t, e) = lib.consts.status_offsets;
+        for i in 0..fields.min(self.n) {
+            let st = &mut *self.caller.add(i);
+            st.MPI_SOURCE = st.read_i32(s);
+            st.MPI_TAG = st.read_i32(t);
+            if with_error {
+                st.MPI_ERROR = st.read_i32(e);
+            }
+        }
+    }
+}
+
+/// The request array of an MPICH-ABI call: the caller's `usize` handles narrowed to `c_int`s.
+/// The library writes the requests (it sets completed ones to `MPI_REQUEST_NULL`), and
+/// [`RequestSlots::end`] widens them back for every element **whatever `rc` is**, like
+/// [`MPI_Wait`]: the slots start from the caller's own handles, so a call that left them alone
+/// changes nothing. The pointer families pass the caller's array through and need none of this.
+struct RequestSlots {
+    buf: Scratch<c_int, REQUEST_SCRATCH>,
+    caller: *mut MPI_Request,
+    n: usize,
+}
+
+impl RequestSlots {
+    unsafe fn begin(caller: *mut MPI_Request, n: usize) -> Self {
+        let mut buf = Scratch::<c_int, REQUEST_SCRATCH>::new(n);
+        let p = buf.as_mut_ptr();
+        for i in 0..n {
+            p.add(i).write(to_int(*caller.add(i)));
+        }
+        RequestSlots { buf, caller, n }
+    }
+
+    fn as_mut_ptr(&mut self) -> *mut c_int {
+        self.buf.as_mut_ptr()
+    }
+
+    unsafe fn end(mut self) {
+        let p = self.buf.as_mut_ptr();
+        for i in 0..self.n {
+            *self.caller.add(i) = from_int(*p.add(i));
+        }
+    }
+}
+
+/// `MPI_Waitall(count, MPI_Request array_of_requests[], MPI_Status array_of_statuses[])`.
+///
+/// A null `array_of_statuses` is `MPI_STATUSES_IGNORE`. The statuses are read back for all
+/// requests when the call returned 0 or a code of the class `MPI_ERR_IN_STATUS`; `MPI_ERROR` is
+/// copied only under `MPI_ERR_IN_STATUS` (see [`StatusScratch::finish`]). The requests are written
+/// back whatever `rc` is (see [`RequestSlots`]).
+pub unsafe fn MPI_Waitall(
+    count: c_int,
+    array_of_requests: *mut MPI_Request,
+    array_of_statuses: *mut MPI_Status,
+) -> c_int {
+    let lib = loaded();
+    let n = array_len(count);
+    let mut st = match StatusScratch::begin(lib, array_of_statuses, n) {
+        Ok(st) => st,
+        Err(rc) => return rc,
+    };
+    let rc = match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(c_int, *mut c_int, *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Waitall")));
+            let mut reqs = RequestSlots::begin(array_of_requests, n);
+            let rc = f(count, reqs.as_mut_ptr(), st.arg(lib));
+            reqs.end();
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(c_int, *mut *mut c_void, *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Waitall")));
+            // The crate is 64-bit only (`types.rs`): `*mut usize` and `*mut *mut c_void` point at
+            // the same 8 bytes.
+            f(count, array_of_requests as *mut *mut c_void, st.arg(lib))
+        }
+    };
+    let in_status = is_err_in_status(lib, rc);
+    st.finish(lib, if rc == 0 || in_status { n } else { 0 }, in_status);
+    rc
+}
+
+/// `MPI_Testall(count, requests, int *flag, statuses)`: the statuses are read back for all
+/// requests when every request completed (`rc == 0 && *flag != 0`) or the call returned a code of
+/// the class `MPI_ERR_IN_STATUS`. With `*flag == 0` the statuses keep what they had. Otherwise as
+/// [`MPI_Waitall`].
+pub unsafe fn MPI_Testall(
+    count: c_int,
+    array_of_requests: *mut MPI_Request,
+    flag: *mut c_int,
+    array_of_statuses: *mut MPI_Status,
+) -> c_int {
+    let lib = loaded();
+    let n = array_len(count);
+    let mut st = match StatusScratch::begin(lib, array_of_statuses, n) {
+        Ok(st) => st,
+        Err(rc) => return rc,
+    };
+    let rc = match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(c_int, *mut c_int, *mut c_int, *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Testall")));
+            let mut reqs = RequestSlots::begin(array_of_requests, n);
+            let rc = f(count, reqs.as_mut_ptr(), flag, st.arg(lib));
+            reqs.end();
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F =
+                unsafe extern "C" fn(c_int, *mut *mut c_void, *mut c_int, *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Testall")));
+            f(
+                count,
+                array_of_requests as *mut *mut c_void,
+                flag,
+                st.arg(lib),
+            )
+        }
+    };
+    let in_status = is_err_in_status(lib, rc);
+    let all = in_status || (rc == 0 && *flag != 0);
+    st.finish(lib, if all { n } else { 0 }, in_status);
+    rc
+}
+
+/// `MPI_Waitsome(incount, requests, int *outcount, int array_of_indices[], statuses)`.
+///
+/// The statuses of the `outcount` completed requests are in the **first `outcount` locations** of
+/// `array_of_statuses` (MPI-4.1 section 3.7.5), not at the requests' indices: they are read back
+/// when `outcount != MPI_UNDEFINED` and the call returned 0 or a code of the class
+/// `MPI_ERR_IN_STATUS`. The other statuses keep what they had.
+pub unsafe fn MPI_Waitsome(
+    incount: c_int,
+    array_of_requests: *mut MPI_Request,
+    outcount: *mut c_int,
+    array_of_indices: *mut c_int,
+    array_of_statuses: *mut MPI_Status,
+) -> c_int {
+    let lib = loaded();
+    let n = array_len(incount);
+    let mut st = match StatusScratch::begin(lib, array_of_statuses, n) {
+        Ok(st) => st,
+        Err(rc) => return rc,
+    };
+    let rc = match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                *mut c_int,
+                *mut c_int,
+                *mut c_int,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Waitsome")));
+            let mut reqs = RequestSlots::begin(array_of_requests, n);
+            let rc = f(
+                incount,
+                reqs.as_mut_ptr(),
+                outcount,
+                array_of_indices,
+                st.arg(lib),
+            );
+            reqs.end();
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                *mut *mut c_void,
+                *mut c_int,
+                *mut c_int,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Waitsome")));
+            f(
+                incount,
+                array_of_requests as *mut *mut c_void,
+                outcount,
+                array_of_indices,
+                st.arg(lib),
+            )
+        }
+    };
+    let in_status = is_err_in_status(lib, rc);
+    let done = if rc == 0 || in_status {
+        completed_count(lib, *outcount)
+    } else {
+        0
+    };
+    st.finish(lib, done, in_status);
+    rc
+}
+
+/// `MPI_Testsome`: as [`MPI_Waitsome`]; `outcount` is `0` when nothing completed.
+pub unsafe fn MPI_Testsome(
+    incount: c_int,
+    array_of_requests: *mut MPI_Request,
+    outcount: *mut c_int,
+    array_of_indices: *mut c_int,
+    array_of_statuses: *mut MPI_Status,
+) -> c_int {
+    let lib = loaded();
+    let n = array_len(incount);
+    let mut st = match StatusScratch::begin(lib, array_of_statuses, n) {
+        Ok(st) => st,
+        Err(rc) => return rc,
+    };
+    let rc = match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                *mut c_int,
+                *mut c_int,
+                *mut c_int,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Testsome")));
+            let mut reqs = RequestSlots::begin(array_of_requests, n);
+            let rc = f(
+                incount,
+                reqs.as_mut_ptr(),
+                outcount,
+                array_of_indices,
+                st.arg(lib),
+            );
+            reqs.end();
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                *mut *mut c_void,
+                *mut c_int,
+                *mut c_int,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Testsome")));
+            f(
+                incount,
+                array_of_requests as *mut *mut c_void,
+                outcount,
+                array_of_indices,
+                st.arg(lib),
+            )
+        }
+    };
+    let in_status = is_err_in_status(lib, rc);
+    let done = if rc == 0 || in_status {
+        completed_count(lib, *outcount)
+    } else {
+        0
+    };
+    st.finish(lib, done, in_status);
+    rc
+}
+
+/// The number of leading statuses a `*some` call defined: `outcount`, or none when it is
+/// `MPI_UNDEFINED` (every request was inactive) or otherwise out of range.
+#[inline]
+fn completed_count(lib: &Loaded, outcount: c_int) -> usize {
+    if outcount == lib.consts.undefined {
+        0
+    } else {
+        array_len(outcount)
+    }
+}
+
+/// `MPI_Waitany(count, requests, int *index, MPI_Status *status)`: one status, read back like
+/// [`MPI_Wait`] when the call succeeded. With `*index == MPI_UNDEFINED` (no active request) the
+/// status is the empty status, and it is read too. The requests are written back whatever `rc` is.
+pub unsafe fn MPI_Waitany(
+    count: c_int,
+    array_of_requests: *mut MPI_Request,
+    index: *mut c_int,
+    status: *mut MPI_Status,
+) -> c_int {
+    let lib = loaded();
+    let n = array_len(count);
+    let rc = match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(c_int, *mut c_int, *mut c_int, *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Waitany")));
+            let mut reqs = RequestSlots::begin(array_of_requests, n);
+            let rc = f(count, reqs.as_mut_ptr(), index, status_arg(lib, status));
+            reqs.end();
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F =
+                unsafe extern "C" fn(c_int, *mut *mut c_void, *mut c_int, *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Waitany")));
+            f(
+                count,
+                array_of_requests as *mut *mut c_void,
+                index,
+                status_arg(lib, status),
+            )
+        }
+    };
+    read_status(lib, status, rc);
+    rc
+}
+
+/// `MPI_Testany(count, requests, int *index, int *flag, MPI_Status *status)`: the status is read
+/// back only when `rc == 0 && *flag != 0`, like [`MPI_Test`].
+pub unsafe fn MPI_Testany(
+    count: c_int,
+    array_of_requests: *mut MPI_Request,
+    index: *mut c_int,
+    flag: *mut c_int,
+    status: *mut MPI_Status,
+) -> c_int {
+    let lib = loaded();
+    let n = array_len(count);
+    let rc = match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                *mut c_int,
+                *mut c_int,
+                *mut c_int,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Testany")));
+            let mut reqs = RequestSlots::begin(array_of_requests, n);
+            let rc = f(
+                count,
+                reqs.as_mut_ptr(),
+                index,
+                flag,
+                status_arg(lib, status),
+            );
+            reqs.end();
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(
+                c_int,
+                *mut *mut c_void,
+                *mut c_int,
+                *mut c_int,
+                *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Testany")));
+            f(
+                count,
+                array_of_requests as *mut *mut c_void,
+                index,
+                flag,
+                status_arg(lib, status),
+            )
+        }
+    };
+    if rc == 0 && *flag != 0 {
+        read_status(lib, status, rc);
+    }
+    rc
+}
+
 /// `MPI_Aint_add(base, disp)`: address arithmetic with wrapping semantics.
 ///
 /// Hand-written rather than a thunk: Open MPI defines this as a C macro in `mpi.h`, so its
@@ -771,6 +1293,32 @@ mod tests {
         let _: unsafe fn(*mut MPI_Request, *mut c_int, *mut MPI_Status) -> c_int = MPI_Test;
         let _: unsafe fn(MPI_Request, *mut c_int, *mut MPI_Status) -> c_int =
             MPI_Request_get_status;
+        let _: unsafe fn(c_int, *mut MPI_Request, *mut MPI_Status) -> c_int = MPI_Waitall;
+        let _: unsafe fn(c_int, *mut MPI_Request, *mut c_int, *mut MPI_Status) -> c_int =
+            MPI_Testall;
+        let _: unsafe fn(
+            c_int,
+            *mut MPI_Request,
+            *mut c_int,
+            *mut c_int,
+            *mut MPI_Status,
+        ) -> c_int = MPI_Waitsome;
+        let _: unsafe fn(
+            c_int,
+            *mut MPI_Request,
+            *mut c_int,
+            *mut c_int,
+            *mut MPI_Status,
+        ) -> c_int = MPI_Testsome;
+        let _: unsafe fn(c_int, *mut MPI_Request, *mut c_int, *mut MPI_Status) -> c_int =
+            MPI_Waitany;
+        let _: unsafe fn(
+            c_int,
+            *mut MPI_Request,
+            *mut c_int,
+            *mut c_int,
+            *mut MPI_Status,
+        ) -> c_int = MPI_Testany;
         let _: unsafe fn(
             *const c_void,
             c_int,
@@ -809,6 +1357,33 @@ mod tests {
             MPI_Datatype,
             MPI_Comm,
         ) -> c_int = MPI_Alltoallv;
+    }
+
+    /// The scratch helper needs no library. Up to `N` elements it uses the inline buffer, above
+    /// it the heap, and the elements read back are the same either way.
+    #[test]
+    fn scratch_is_inline_up_to_n_and_on_the_heap_above_it() {
+        fn round_trip<const N: usize>(len: usize) -> (bool, Vec<c_int>) {
+            let mut s = Scratch::<c_int, N>::new(len);
+            let p = s.as_mut_ptr();
+            for i in 0..len {
+                unsafe { p.add(i).write(100 + i as c_int) };
+            }
+            let back = (0..len).map(|i| unsafe { *p.add(i) }).collect();
+            (s.is_inline(), back)
+        }
+        for len in 0..=9 {
+            let (inline, back) = round_trip::<4>(len);
+            assert_eq!(inline, len <= 4, "len {len}");
+            assert_eq!(back, (0..len as c_int).map(|i| 100 + i).collect::<Vec<_>>());
+        }
+        // The inline and the heap path agree element for element.
+        assert_eq!(round_trip::<4>(4).1, round_trip::<2>(4).1);
+        // The sizes the calls use: 16 requests or 16 largest-family statuses stay inline, one more
+        // does not.
+        assert!(Scratch::<c_int, REQUEST_SCRATCH>::new(REQUEST_SCRATCH).is_inline());
+        assert!(!Scratch::<c_int, REQUEST_SCRATCH>::new(REQUEST_SCRATCH + 1).is_inline());
+        assert!(Scratch::<u64, STATUS_SCRATCH_WORDS>::new(REQUEST_SCRATCH * 32 / 8).is_inline());
     }
 
     /// The out-handle thunks keep the neutral signature of their panic stubs, and the `ho` and

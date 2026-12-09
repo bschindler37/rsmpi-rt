@@ -565,13 +565,24 @@ pub fn RSMPI_SUCCESS_fn() -> c_int {
 
 /// The neutral `MPI_STATUS_IGNORE` is a null pointer; the thunks substitute the family's
 /// own sentinel. It is the one pointer sentinel that stays neutral (the neutral `MPI_Status` is
-/// converted at every call); `MPI_STATUSES_IGNORE` will be the same null once the status-array
-/// thunks carry it.
+/// converted at every call); `MPI_STATUSES_IGNORE` is the same null, see
+/// [`RSMPI_STATUSES_IGNORE`].
 pub fn RSMPI_STATUS_IGNORE() -> *mut MPI_Status {
     std::ptr::null_mut()
 }
 /// See [`RSMPI_STATUS_IGNORE`].
 pub fn RSMPI_STATUS_IGNORE_fn() -> *mut MPI_Status {
+    std::ptr::null_mut()
+}
+
+/// The neutral `MPI_STATUSES_IGNORE` is a null pointer too: `MPI_Waitall`, `MPI_Testall`,
+/// `MPI_Waitsome` and `MPI_Testsome` hand the library its own sentinel for a null array (one
+/// value for both sentinels in every family, `Consts::status_ignore`) and copy nothing out.
+pub fn RSMPI_STATUSES_IGNORE() -> *mut MPI_Status {
+    std::ptr::null_mut()
+}
+/// See [`RSMPI_STATUSES_IGNORE`].
+pub fn RSMPI_STATUSES_IGNORE_fn() -> *mut MPI_Status {
     std::ptr::null_mut()
 }
 
