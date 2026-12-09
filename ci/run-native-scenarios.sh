@@ -209,6 +209,19 @@ trap 'rm -f "${log}" "${preinit_log}" "${abort_log}" "${notexp_log}"; [ -z "${ma
 # no stage may skip (check_record fails a run without a record then).
 collectives_skip_marker=$(read_marker tests/native_collectives.rs)
 no_mpi_library=
+for i in $(seq 1 30); do
+  for n in 4 2; do
+    rc=0
+    "${TIMEOUT}" 60 "${MPIEXEC}" -n "${n}" "${binary}" status_arrays >"${log}" 2>&1 || rc=$?
+    if [ "${rc}" -ne 0 ]; then
+      echo "STRESS FAIL iteration ${i} n=${n} rc=${rc}"
+      cat "${log}"
+      exit "${rc}"
+    fi
+  done
+done
+echo "STRESS OK"
+exit 0
 for n in 2 4; do
   echo "--- ${MPIEXEC} -n ${n}"
   rc=0

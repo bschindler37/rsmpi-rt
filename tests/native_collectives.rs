@@ -1636,13 +1636,23 @@ fn status_arrays(comm: &SimpleCommunicator) {
         // `MPI_Testall` polling never did in 600 runs), so the call must find its requests done. The status
         // query does not free them, and its return code (which may carry the truncation) is not
         // looked at.
-        for request in &rreqs {
+        println!("rank {rank}: DIAG6 before get_status loop");
+        let start = std::time::Instant::now();
+        for (idx, request) in rreqs.iter().enumerate() {
+            let mut spins = 0u64;
             loop {
                 let mut flag: Count = -1;
                 let mut status = preset_status();
-                let _ = unsafe { ffi::MPI_Request_get_status(*request, &mut flag, &mut status) };
+                let rc2 =
+                    unsafe { ffi::MPI_Request_get_status(*request, &mut flag, &mut status) };
+                spins += 1;
                 if flag != 0 {
+                    println!("rank {rank}: DIAG6 request {idx} done rc {rc2} after {spins} spins");
                     break;
+                }
+                if start.elapsed().as_secs() > 10 {
+                    println!("rank {rank}: DIAG6 HANG request {idx} rc {rc2} flag {flag} spins {spins} requests {:?}", rreqs);
+                    std::process::exit(3);
                 }
             }
         }
