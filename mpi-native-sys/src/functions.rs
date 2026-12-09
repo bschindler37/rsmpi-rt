@@ -289,134 +289,15 @@ thunk!(MPI_Alltoallv(v sendbuf: *const c_void, v sendcounts: *const c_int, v sdi
 thunk!(MPI_Wtime() -> c_double);
 thunk!(MPI_Wtick() -> c_double);
 
-/// `MPI_Comm_get_parent(MPI_Comm *parent)`.
-pub unsafe fn MPI_Comm_get_parent(parent: *mut MPI_Comm) -> c_int {
-    let lib = loaded();
-    match lib.family {
-        Family::Mpich => {
-            type F = unsafe extern "C" fn(*mut c_int) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_get_parent")));
-            let mut slot: c_int = 0;
-            let rc = f(&mut slot);
-            *parent = from_int(slot);
-            rc
-        }
-        Family::OpenMpi | Family::StandardAbi => {
-            type F = unsafe extern "C" fn(*mut *mut c_void) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_get_parent")));
-            let mut slot: *mut c_void = std::ptr::null_mut();
-            let rc = f(&mut slot);
-            *parent = from_ptr(slot);
-            rc
-        }
-    }
-}
-
-/// `MPI_Comm_dup(comm, MPI_Comm *newcomm)`. A standalone Rust host that gives a library its own
-/// communicator needs it; the tenferro transport itself never calls it.
-pub unsafe fn MPI_Comm_dup(comm: MPI_Comm, newcomm: *mut MPI_Comm) -> c_int {
-    let lib = loaded();
-    match lib.family {
-        Family::Mpich => {
-            type F = unsafe extern "C" fn(c_int, *mut c_int) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_dup")));
-            let mut slot: c_int = 0;
-            let rc = f(to_int(comm), &mut slot);
-            *newcomm = from_int(slot);
-            rc
-        }
-        Family::OpenMpi | Family::StandardAbi => {
-            type F = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_dup")));
-            let mut slot: *mut c_void = std::ptr::null_mut();
-            let rc = f(to_ptr(comm), &mut slot);
-            *newcomm = from_ptr(slot);
-            rc
-        }
-    }
-}
-
-/// `MPI_Comm_free(MPI_Comm *comm)`: reads the handle and writes back `MPI_COMM_NULL`.
-pub unsafe fn MPI_Comm_free(comm: *mut MPI_Comm) -> c_int {
-    let lib = loaded();
-    match lib.family {
-        Family::Mpich => {
-            type F = unsafe extern "C" fn(*mut c_int) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_free")));
-            let mut slot: c_int = to_int(*comm);
-            let rc = f(&mut slot);
-            *comm = from_int(slot);
-            rc
-        }
-        Family::OpenMpi | Family::StandardAbi => {
-            type F = unsafe extern "C" fn(*mut *mut c_void) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_free")));
-            let mut slot: *mut c_void = to_ptr(*comm);
-            let rc = f(&mut slot);
-            *comm = from_ptr(slot);
-            rc
-        }
-    }
-}
-
-/// `MPI_Comm_get_errhandler(comm, MPI_Errhandler *errhandler)`.
-pub unsafe fn MPI_Comm_get_errhandler(comm: MPI_Comm, errhandler: *mut MPI_Errhandler) -> c_int {
-    let lib = loaded();
-    match lib.family {
-        Family::Mpich => {
-            type F = unsafe extern "C" fn(c_int, *mut c_int) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F =
-                std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_get_errhandler")));
-            let mut slot: c_int = 0;
-            let rc = f(to_int(comm), &mut slot);
-            *errhandler = from_int(slot);
-            rc
-        }
-        Family::OpenMpi | Family::StandardAbi => {
-            type F = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F =
-                std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Comm_get_errhandler")));
-            let mut slot: *mut c_void = std::ptr::null_mut();
-            let rc = f(to_ptr(comm), &mut slot);
-            *errhandler = from_ptr(slot);
-            rc
-        }
-    }
-}
-
-/// `MPI_Errhandler_free(MPI_Errhandler *errhandler)`: reads the handle, and writes back what
-/// the library leaves (`MPI_ERRHANDLER_NULL`).
-pub unsafe fn MPI_Errhandler_free(errhandler: *mut MPI_Errhandler) -> c_int {
-    let lib = loaded();
-    match lib.family {
-        Family::Mpich => {
-            type F = unsafe extern "C" fn(*mut c_int) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Errhandler_free")));
-            let mut slot: c_int = to_int(*errhandler);
-            let rc = f(&mut slot);
-            *errhandler = from_int(slot);
-            rc
-        }
-        Family::OpenMpi | Family::StandardAbi => {
-            type F = unsafe extern "C" fn(*mut *mut c_void) -> c_int;
-            static FN: OnceLock<usize> = OnceLock::new();
-            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Errhandler_free")));
-            let mut slot: *mut c_void = to_ptr(*errhandler);
-            let rc = f(&mut slot);
-            *errhandler = from_ptr(slot);
-            rc
-        }
-    }
-}
+// The out-handle functions: `ho` is only written (`MPI_Comm_get_parent`, `MPI_Comm_dup`,
+// `MPI_Comm_get_errhandler`), `hio` is passed in and written back (`MPI_Comm_free` leaves
+// `MPI_COMM_NULL`, `MPI_Errhandler_free` leaves `MPI_ERRHANDLER_NULL`). In the MPICH arm the
+// caller's handle is written only when the call returned 0 (#14).
+thunk!(MPI_Comm_get_parent(ho parent) -> c_int);
+thunk!(MPI_Comm_dup(h comm, ho newcomm) -> c_int);
+thunk!(MPI_Comm_free(hio comm) -> c_int);
+thunk!(MPI_Comm_get_errhandler(h comm, ho errhandler) -> c_int);
+thunk!(MPI_Errhandler_free(hio errhandler) -> c_int);
 
 /// `MPI_Recv(buf, count, datatype, source, tag, comm, status)`: copies source, tag and error out
 /// of the family's status layout so rsmpi-rt's field reads are defined.

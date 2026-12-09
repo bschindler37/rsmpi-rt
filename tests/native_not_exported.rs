@@ -6,10 +6,10 @@
 //! and never calls the two functions under test. The mode comes from
 //! `RSMPI_NATIVE_EXPECT_MISSING`, a space-separated list of C names:
 //!
-//! * **patched** (`MPI_Comm_get_name MPI_Comm_get_errhandler`): the script points
+//! * **patched** (`MPI_Comm_get_name MPI_Iprobe`): the script points
 //!   `MPI_NATIVE_LIB` at a copy of the library in which `ci/hide-symbol.py` hid exactly these
-//!   names, so `dlsym` misses. `MPI_Comm_get_name` is a `thunk!` function, `MPI_Comm_get_errhandler`
-//!   a hand-written one: the two lookup forms. Each call goes through `catch_unwind`, which
+//!   names, so `dlsym` misses. `MPI_Comm_get_name` is a `thunk!` function, `MPI_Iprobe`
+//!   a hand-written one (its own `resolve` call): the two lookup forms. Each call goes through `catch_unwind`, which
 //!   stands in for the embedding library's C boundary (nothing in this repository catches at an
 //!   `extern "C"` boundary); the payload must be an `UnsupportedMpiCall` with `NotExported`,
 //!   counted once, and the same again at a second call (the miss is not cached). Then the
@@ -47,7 +47,7 @@ const SKIP_MARKER: &str = "NATIVE-NOT-EXPORTED-SKIPPED: no MPI library found";
 
 /// The two names the test knows: the `thunk!` form and the hand-written form of `resolve`.
 const THUNK: &str = "MPI_Comm_get_name";
-const HAND_WRITTEN: &str = "MPI_Comm_get_errhandler";
+const HAND_WRITTEN: &str = "MPI_Iprobe";
 
 fn main() {
     let expected_family = std::env::var("RSMPI_NATIVE_EXPECT_FAMILY")
@@ -150,9 +150,24 @@ unsafe fn call(name: &str) -> c_int {
         let mut len = 0;
         ffi::MPI_Comm_get_name(ffi::RSMPI_COMM_WORLD(), buf.as_mut_ptr(), &mut len)
     } else {
-        let mut handler = 0;
-        ffi::MPI_Comm_get_errhandler(ffi::RSMPI_COMM_WORLD(), &mut handler)
+        probe_nothing()
     }
+}
+
+/// `MPI_Iprobe` for any message on `MPI_COMM_WORLD`; the test sends none, so it finds none.
+unsafe fn probe_with(flag: &mut c_int) -> c_int {
+    let mut status = std::mem::MaybeUninit::<ffi::MPI_Status>::zeroed();
+    ffi::MPI_Iprobe(
+        ffi::RSMPI_ANY_SOURCE(),
+        ffi::RSMPI_ANY_TAG(),
+        ffi::RSMPI_COMM_WORLD(),
+        flag,
+        status.as_mut_ptr(),
+    )
+}
+
+unsafe fn probe_nothing() -> c_int {
+    probe_with(&mut 0)
 }
 
 /// Call `name` once; assert it raised `NotExported` for `short`, counted exactly once.
@@ -203,7 +218,12 @@ fn assert_unchanged_answers(when: &str) {
         Availability::Unsupported(UnsupportedReason::Stub),
         when,
     );
-    for neighbour in ["MPI_Comm_size", "MPI_Comm_dup", "MPI_Errhandler_free"] {
+    for neighbour in [
+        "MPI_Comm_size",
+        "MPI_Comm_dup",
+        "MPI_Errhandler_free",
+        "MPI_Comm_get_errhandler",
+    ] {
         assert_availability(neighbour, Availability::Available, when);
     }
 }
@@ -298,15 +318,9 @@ fn control(rank: i32) {
         assert_eq!(name, "MPI_COMM_WORLD");
         assert_eq!(usize::try_from(len).ok(), Some(name.len()));
 
-        let mut handler = 0;
-        check(
-            ffi::MPI_Comm_get_errhandler(ffi::RSMPI_COMM_WORLD(), &mut handler),
-            HAND_WRITTEN,
-        );
-        check(
-            ffi::MPI_Errhandler_free(&mut handler),
-            "MPI_Errhandler_free",
-        );
+        let mut flag = -1;
+        check(probe_with(&mut flag), HAND_WRITTEN);
+        assert_eq!(flag, 0, "no message is pending, so Iprobe reports none");
     }
     for name in [THUNK, HAND_WRITTEN] {
         assert_availability(

@@ -100,6 +100,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("generated_thunks", generated_thunks),
     ("errors_return", errors_return),
     ("out_handles", out_handles),
+    ("out_handle_failures", out_handle_failures),
     ("predefined_datatypes", predefined_datatypes),
     ("mpi_io", mpi_io),
     (
@@ -978,25 +979,9 @@ fn out_handles(comm: &SimpleCommunicator) {
     }
 
     // Write-back only on success. An error that belongs to no communicator is reported through
-    // the handler of MPI_COMM_WORLD or MPI_COMM_SELF, depending on the library. The scenario
-    // sets MPI_ERRORS_RETURN on both and restores what it found before it leaves.
-    let world = ffi::RSMPI_COMM_WORLD();
-    let selfc = ffi::RSMPI_COMM_SELF();
-    let saved: Vec<(ffi::MPI_Comm, ffi::MPI_Errhandler)> = [world, selfc]
-        .into_iter()
-        .map(|c| {
-            let mut handler: ffi::MPI_Errhandler = 0;
-            check(
-                unsafe { ffi::MPI_Comm_get_errhandler(c, &mut handler) },
-                "MPI_Comm_get_errhandler",
-            );
-            check(
-                unsafe { ffi::MPI_Comm_set_errhandler(c, ffi::RSMPI_ERRORS_RETURN()) },
-                "MPI_Comm_set_errhandler",
-            );
-            (c, handler)
-        })
-        .collect();
+    // the handler of MPI_COMM_WORLD or MPI_COMM_SELF, depending on the library. The guard sets
+    // MPI_ERRORS_RETURN on both and restores what it found before the scenario leaves.
+    let _errors_return = ErrorsReturn::set();
 
     const SENTINEL: ffi::MPI_Info = 0x5e17_ab1e;
     let mut exercised = [false; 2];
@@ -1028,17 +1013,6 @@ fn out_handles(comm: &SimpleCommunicator) {
         exercised[1] = true;
     }
 
-    for (c, handler) in saved {
-        let mut handler = handler;
-        check(
-            unsafe { ffi::MPI_Comm_set_errhandler(c, handler) },
-            "MPI_Comm_set_errhandler",
-        );
-        check(
-            unsafe { ffi::MPI_Errhandler_free(&mut handler) },
-            "MPI_Errhandler_free",
-        );
-    }
     for (kind, done) in ["ho", "hio"].into_iter().zip(exercised) {
         if !done {
             println!(
@@ -1047,6 +1021,146 @@ fn out_handles(comm: &SimpleCommunicator) {
             );
         }
     }
+}
+
+/// `MPI_ERRORS_RETURN` on `MPI_COMM_WORLD` and `MPI_COMM_SELF` for as long as the value lives. An
+/// error that belongs to no communicator (a null handle) is reported through the handler of one
+/// of the two, depending on the library. The handlers found are put back on drop, also while a
+/// failed assertion unwinds (the return codes are ignored there: nothing may panic again).
+struct ErrorsReturn(Vec<(ffi::MPI_Comm, ffi::MPI_Errhandler)>);
+
+impl ErrorsReturn {
+    fn set() -> Self {
+        let saved = [ffi::RSMPI_COMM_WORLD(), ffi::RSMPI_COMM_SELF()]
+            .into_iter()
+            .map(|c| {
+                let mut handler: ffi::MPI_Errhandler = 0;
+                check(
+                    unsafe { ffi::MPI_Comm_get_errhandler(c, &mut handler) },
+                    "MPI_Comm_get_errhandler",
+                );
+                check(
+                    unsafe { ffi::MPI_Comm_set_errhandler(c, ffi::RSMPI_ERRORS_RETURN()) },
+                    "MPI_Comm_set_errhandler",
+                );
+                (c, handler)
+            })
+            .collect();
+        ErrorsReturn(saved)
+    }
+}
+
+impl Drop for ErrorsReturn {
+    fn drop(&mut self) {
+        for (c, handler) in &mut self.0 {
+            unsafe {
+                ffi::MPI_Comm_set_errhandler(*c, *handler);
+                ffi::MPI_Errhandler_free(handler);
+            }
+        }
+    }
+}
+
+/// The out-handle functions that were once hand-written (`MPI_Comm_get_parent`, `MPI_Comm_dup`,
+/// `MPI_Comm_free`, `MPI_Comm_get_errhandler`, `MPI_Errhandler_free`): on success the caller's
+/// handle is written, on a failed call it is left alone (#14).
+///
+/// A failing call is made with a null handle, which the standard defines as an error for every
+/// one of them but `MPI_Comm_get_parent`: `MPI_Comm_dup` and `MPI_Comm_get_errhandler` get
+/// `MPI_COMM_NULL`, `MPI_Comm_free` is given `MPI_COMM_NULL`, `MPI_Errhandler_free` an
+/// errhandler that was already freed. For the `ho` functions the caller's handle starts as a
+/// sentinel, so a write of the library's untouched slot shows. For the `hio` functions no second
+/// handle fails cleanly, so the handle starts as the null value and those two assert only that
+/// the failing call returns an error and the handle is as it was; their write-back rule is
+/// checked with a fake failing result by the unit test `out_handles_are_written_back_only_on_success`.
+/// `MPI_Comm_get_parent` has no argument that makes it fail under `MPI_ERRORS_RETURN`, so only
+/// its success is checked.
+fn out_handle_failures(comm: &SimpleCommunicator) {
+    const SENTINEL: usize = 0x5e17_ab1e;
+    let _errors_return = ErrorsReturn::set();
+    let (null_comm, success) = (ffi::RSMPI_COMM_NULL(), ffi::RSMPI_SUCCESS());
+
+    // Success: the handle is written.
+    let mut parent: ffi::MPI_Comm = SENTINEL;
+    check(
+        unsafe { ffi::MPI_Comm_get_parent(&mut parent) },
+        "MPI_Comm_get_parent",
+    );
+    assert_eq!(
+        parent, null_comm,
+        "a process not started by MPI_Comm_spawn has no parent: Comm_get_parent writes COMM_NULL"
+    );
+
+    let mut dup: ffi::MPI_Comm = SENTINEL;
+    check(
+        unsafe { ffi::MPI_Comm_dup(comm.as_raw(), &mut dup) },
+        "MPI_Comm_dup",
+    );
+    assert!(
+        dup != SENTINEL && dup != null_comm,
+        "Comm_dup wrote a new communicator"
+    );
+    check(unsafe { ffi::MPI_Comm_free(&mut dup) }, "MPI_Comm_free");
+    assert_eq!(dup, null_comm, "Comm_free writes COMM_NULL");
+
+    let mut handler: ffi::MPI_Errhandler = SENTINEL;
+    check(
+        unsafe { ffi::MPI_Comm_get_errhandler(ffi::RSMPI_COMM_WORLD(), &mut handler) },
+        "MPI_Comm_get_errhandler",
+    );
+    assert_eq!(
+        handler,
+        ffi::RSMPI_ERRORS_RETURN(),
+        "Comm_get_errhandler wrote the handler set on MPI_COMM_WORLD"
+    );
+    check(
+        unsafe { ffi::MPI_Errhandler_free(&mut handler) },
+        "MPI_Errhandler_free",
+    );
+    assert_ne!(
+        handler,
+        ffi::RSMPI_ERRORS_RETURN(),
+        "Errhandler_free wrote the handle back"
+    );
+    let freed = handler;
+
+    // Failure: an error return and the caller's handle as it was.
+    let mut out: ffi::MPI_Comm = SENTINEL;
+    let rc = unsafe { ffi::MPI_Comm_dup(null_comm, &mut out) };
+    assert_ne!(rc, success, "Comm_dup of MPI_COMM_NULL must fail");
+    assert_eq!(out, SENTINEL, "a failed Comm_dup must not write its output");
+
+    let mut out: ffi::MPI_Errhandler = SENTINEL;
+    let rc = unsafe { ffi::MPI_Comm_get_errhandler(null_comm, &mut out) };
+    assert_ne!(
+        rc, success,
+        "Comm_get_errhandler of MPI_COMM_NULL must fail"
+    );
+    assert_eq!(
+        out, SENTINEL,
+        "a failed Comm_get_errhandler must not write its output"
+    );
+
+    let mut handle: ffi::MPI_Comm = null_comm;
+    let rc = unsafe { ffi::MPI_Comm_free(&mut handle) };
+    assert_ne!(rc, success, "Comm_free of MPI_COMM_NULL must fail");
+    assert_eq!(
+        handle, null_comm,
+        "a failed Comm_free must leave its handle"
+    );
+
+    let mut handle = freed;
+    let rc = unsafe { ffi::MPI_Errhandler_free(&mut handle) };
+    assert_ne!(rc, success, "freeing an errhandler twice must fail");
+    assert_eq!(
+        handle, freed,
+        "a failed Errhandler_free must leave its handle"
+    );
+
+    // The communicator still works after the failed calls.
+    let mut sum = 0i32;
+    comm.all_reduce_into(&1, &mut sum, SystemOperation::sum());
+    assert_eq!(sum, comm.size(), "all_reduce after the failed calls");
 }
 
 /// Removes a file when dropped, also while a failed assertion unwinds (the run then leaves

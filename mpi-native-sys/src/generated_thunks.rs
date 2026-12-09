@@ -12,10 +12,10 @@
 // Integer constants (MPI_PROC_NULL, MPI_ERR_*, MPI_MODE_*, MPI_COMBINER_*, ...) also pass
 // through untranslated, because the RSMPI_* accessors already return the identified
 // family's values; callers must take them from those accessors, never hard-code them.
-// Several accessors these thunks need (MPI_MODE_*, MPI_LOCK_*, MPI_SEEK_*, MPI_COMBINER_*,
-// MPI_ROOT, ...) are still stubs, so such calls panic at the accessor until the constants PR.
-// The MPI-IO thunks are an exception: `MPI_FILE_NULL`, the carried file modes and `MPI_SEEK_*`
-// have accessors (see `coverage.md` for the modes that stay stubs).
+// Some accessors these thunks need are still stubs (the RMA `MPI_MODE_NO*`, `MPI_LOCK_*`,
+// `MPI_COMBINER_*`, `MPI_ROOT`, a few file modes, ...), so a call that needs one panics at the
+// accessor. `MPI_FILE_NULL`, the carried file modes and `MPI_SEEK_*` have accessors; see
+// `coverage.md` for what is carried and what stays a stub.
 //
 // `MPI_File` is a pointer in all three families (ROMIO's `ADIOI_FileD *` in MPICH too), so it
 // has its own kinds: `f` (by value) and `fp` (`MPI_File *`, written or updated by the library),
