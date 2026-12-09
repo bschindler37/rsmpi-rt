@@ -78,11 +78,11 @@ REFUSE = {
 
 # The `handle-out` names the generator opens, name by name, together with the test that exercises
 # each (tests/native_collectives.rs: the scenarios `out_handles`, `dist_graph_weights`, `requests`,
-# `mpi_io` and `comm_constructors`). The signature cannot say whether a `*mut MPI_Xxx` is only
-# written (`ho`) or passed in and written back (`hio`), so each out-pointer parameter is listed
-# with its kind. A name is opened only when every `*mut` single-handle parameter is in this table
-# and every other parameter is mechanical. All other `handle-out` names stay stubs. Add a name here
-# together with its test.
+# `mpi_io`, `comm_constructors` and `request_lifecycle`). The signature cannot say whether a
+# `*mut MPI_Xxx` is only written (`ho`) or passed in and written back (`hio`), so each out-pointer
+# parameter is listed with its kind. A name is opened only when every `*mut` single-handle parameter
+# is in this table and every other parameter is mechanical. All other `handle-out` names stay stubs.
+# Add a name here together with its test.
 OUT_HANDLE_KINDS = {
     "MPI_Comm_group": {"group": "ho"},
     "MPI_Group_incl": {"newgroup": "ho"},

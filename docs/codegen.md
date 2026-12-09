@@ -123,7 +123,7 @@ null in every family. Only `RSMPI_IN_PLACE`, `RSMPI_UNWEIGHTED` and `RSMPI_WEIGH
 carried so far (tested by the scenarios `in_place` and `dist_graph_weights`); the others stay
 stubs until a test can reach them, and `coverage.md` says why. `MPI_BUFFER_AUTOMATIC` (`-2` in
 MPICH, `2` in the standard ABI, not defined by Open MPI) has no accessor in the `mpi-rt-sys` surface,
-so it is not in `coverage.md`; it needs one together with buffered send.
+so it is not in `coverage.md`; it needs one together with a test of the automatic buffer (`MPI_Ibsend` itself is carried).
 
 ## Regenerating
 

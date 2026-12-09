@@ -1475,7 +1475,9 @@ fn is_preset(status: &ffi::MPI_Status) -> bool {
 /// Steps: 1 `MPI_Request_free` of an `MPI_Isend` (the handle is `MPI_REQUEST_NULL` afterwards, and the
 /// message still arrives: freeing does not cancel, MPI-4.1 section 3.7.3); 2 `MPI_Cancel` of an
 /// `MPI_Irecv` that no send matches, then `MPI_Wait` (`MPI_Test_cancelled` is 1 and the request is
-/// `MPI_REQUEST_NULL`; a receive that cannot be matched must be cancellable, section 3.8.4);
+/// `MPI_REQUEST_NULL`: such a receive cannot complete normally, so its cancellation must succeed,
+/// and section 3.8.4 says a cancelled receive alters no part of the receive buffer, which the step
+/// checks; the request is still to be completed by `MPI_Wait` after `MPI_Cancel`);
 /// 3 `MPI_Ibsend` into an attached buffer of `MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes (section
 /// 3.6.1: the size of the packed message plus the overhead is what one message needs), then
 /// `MPI_Buffer_detach`; 4 `MPI_Irsend` after a handshake that proves the receive is posted: the receiver

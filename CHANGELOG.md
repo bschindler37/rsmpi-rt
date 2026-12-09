@@ -3,8 +3,9 @@
 ## Unreleased
 
 `mpi-native-sys` carries the first half of the request lifecycle: `MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`,
-`MPI_Irsend`, `MPI_Imrecv` and `RSMPI_BSEND_OVERHEAD`, so the safe layer's `Request` cancel, `immediate_buffered_send`,
-`immediate_ready_send` and `immediate_matched_receive_into` no longer panic on the native backend. `MPI_Ibsend` and
+`MPI_Irsend`, `MPI_Imrecv` and `RSMPI_BSEND_OVERHEAD`, the `ffi` calls behind the safe layer's `Request::cancel`,
+`immediate_buffered_send`, `immediate_ready_send` and `immediate_matched_receive_into` (the scenario runs the raw
+calls, not those safe methods). `MPI_Ibsend` and
 `MPI_Irsend` are generated `ho` entries like `MPI_Isend`, and `MPI_Cancel` is a generated `hio` entry (it leaves the
 request to be completed by `MPI_Wait`, so the copy-back writes the same handle). `MPI_Request_free` and `MPI_Imrecv`
 are hand-written: the request of the first and the message of the second are written back **whatever the return code
@@ -29,8 +30,7 @@ scenario reaches each of them, and with them the topology queries `MPI_Topo_test
 `MPI_Dist_graph_neighbors_count` and `MPI_Dist_graph_neighbors`. `MPI_Comm_split_type` is checked for membership and
 key order only, not for which ranks share a node, and `MPI_Comm_get_info` for a usable handle, not for the hint that
 was set (an implementation may drop hints). The `handle-out` names that remain stubs, by group: the nonblocking
-collectives and `MPI_Comm_idup`, the persistent requests and the request lifecycle (`MPI_*_init`, `MPI_Start`,
-`MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`, `MPI_Irsend`, `MPI_Imrecv`), the derived datatypes, the windows,
+collectives and `MPI_Comm_idup`, the persistent requests (`MPI_*_init`, `MPI_Start`), the derived datatypes, the windows,
 the intercommunicators and dynamic processes (including `MPI_Comm_remote_group`), `MPI_Op_free`, and
 `MPI_Type_create_f90_*`.
 
@@ -108,7 +108,7 @@ through, and the MPICH arm copies its `c_int` slot (which starts from the caller
 unconditionally to match. That differs from `ho`/`hio`, which copy only on success; the branch for a nonzero
 return code is reasoned, not shown by a test, because the standard does not say what the request is after a
 failed completion. The new `requests` scenario exercises all six, through the safe layer where it exists. Still
-stubs: `MPI_Request_free`, `MPI_Cancel` and the persistent requests.
+stubs: the persistent requests.
 
 The `mpi_io` scenario of `tests/native_collectives.rs` checks `MPI_File_preallocate` on each rank's
 own file over `MPI_COMM_SELF` instead of on the shared file

@@ -586,8 +586,8 @@ pub unsafe fn MPI_Test(
 }
 
 /// `MPI_Request_free(MPI_Request *request)`: the request is in/out (the library sets it to
-/// `MPI_REQUEST_NULL`, MPI-4.1 section 3.7.3). Freeing an active request does not cancel it: the
-/// operation completes by itself.
+/// `MPI_REQUEST_NULL` "upon successful return", MPI-4.1 section 3.7.3). Freeing an active request
+/// only marks it for freeing and does not cancel it: the operation completes by itself.
 ///
 /// **The request is written back whatever `rc` is**, like [`MPI_Wait`] and [`MPI_Mrecv`], and not
 /// only on success like the generated `hio` kind (`MPI_Group_free`). The MPICH arm hands the
