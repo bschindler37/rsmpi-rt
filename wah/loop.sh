@@ -47,7 +47,7 @@ for i in $(seq 1 "${iters}"); do
       for p in $(rank_pids); do kill -9 "${p}" 2>/dev/null; done
       kill -9 "${pid}" 2>/dev/null
       wait "${pid}" 2>/dev/null
-      pkill -9 -f "$(basename "${binary}")" 2>/dev/null
+      for p in $(rank_pids); do kill -9 "${p}" 2>/dev/null; done
       sleep 1
     else
       rc=0

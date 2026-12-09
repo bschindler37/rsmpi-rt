@@ -306,8 +306,11 @@ int main(int argc, char **argv) {
     fprintf(stderr, "variant: plain | gs | bar | ta\n");
     return 64;
   }
+  /* WAH_THREAD=single requests MPI_THREAD_SINGLE; anything else FUNNELED, as the Rust binary. */
+  const char *tl = getenv("WAH_THREAD");
+  int requested = (tl && strcmp(tl, "single") == 0) ? MPI_THREAD_SINGLE : MPI_THREAD_FUNNELED;
   int provided = 0;
-  if (MPI_Init_thread(NULL, NULL, MPI_THREAD_FUNNELED, &provided) != MPI_SUCCESS) return 1;
+  if (MPI_Init_thread(NULL, NULL, requested, &provided) != MPI_SUCCESS) return 1;
   CHECK(MPI_Comm_dup(MPI_COMM_WORLD, &host), "MPI_Comm_dup");
   MPI_Comm_rank(host, &rank);
   MPI_Comm_size(host, &size);
