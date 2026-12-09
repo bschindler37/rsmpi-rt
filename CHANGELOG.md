@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the first half of the request lifecycle: `MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`,
+`MPI_Irsend`, `MPI_Imrecv` and `RSMPI_BSEND_OVERHEAD`, so the safe layer's `Request` cancel, `immediate_buffered_send`,
+`immediate_ready_send` and `immediate_matched_receive_into` no longer panic on the native backend. `MPI_Ibsend` and
+`MPI_Irsend` are generated `ho` entries like `MPI_Isend`, and `MPI_Cancel` is a generated `hio` entry (it leaves the
+request to be completed by `MPI_Wait`, so the copy-back writes the same handle). `MPI_Request_free` and `MPI_Imrecv`
+are hand-written: the request of the first and the message of the second are written back **whatever the return code
+is**, like `MPI_Wait` and `MPI_Mrecv`, while the request `MPI_Imrecv` produces is written only on success. The
+`rc != 0` branches are reasoned, not shown. `RSMPI_BSEND_OVERHEAD` is a table value per family (new field
+`Consts::bsend_overhead`, header lines cited in `consts.rs`); MPICH fills it in at configure time, so the table's 96 is
+the value of the standard ABI header's comment. The new `request_lifecycle` scenario frees an `MPI_Isend` and
+receives it, cancels an unmatched `MPI_Irecv` and checks `MPI_Test_cancelled`, runs `MPI_Ibsend` in a buffer of
+`MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes, runs `MPI_Irsend` after a handshake that proves the receive is posted,
+and runs `MPI_Mprobe` with `MPI_Imrecv`. It asserts nothing about cancelling a send. Still stubs: the persistent
+requests (`MPI_Send_init` and the other `*_init` calls, `MPI_Start`, `MPI_Startall`).
+
 `mpi-native-sys` carries sixteen communicator, topology and group constructors, all generated with their out-handle
 as an `ho` entry of `OUT_HANDLE_KINDS` (the call only writes it; on MPICH the slot is copied back only when the call
 returned 0): `MPI_Comm_split`, `_split_type`, `_create`, `_create_group` and `_dup_with_info`, `MPI_Comm_get_info`,
@@ -67,8 +82,8 @@ measurement, and goes through `MPI_Testall`: the Open MPI of the older CI image 
 `MPI_Waitall` that finds a request already completed with an error when the thread level is above
 `MPI_THREAD_SINGLE` (the scenarios ask for `MPI_THREAD_FUNNELED`; `ompi/request/req_wait.c` L225 and L371 at tag
 `v4.1.6`), and a plain C program hangs the same way, so no scenario runs the `MPI_ERR_IN_STATUS` path of
-`MPI_Waitall`), and a call over more requests than the inline buffer holds. Still stubs: `MPI_Request_free`,
-`MPI_Cancel` and the persistent requests.
+`MPI_Waitall`), and a call over more requests than the inline buffer holds. Still stubs: the persistent
+requests.
 
 `mpi-native-sys` carries the eight blocking MPI-IO data-access calls: `MPI_File_read`, `_read_all`, `_read_at`,
 `_read_at_all`, `_write`, `_write_all`, `_write_at` and `_write_at_all` (generated; the `MPI_File` is by value, the

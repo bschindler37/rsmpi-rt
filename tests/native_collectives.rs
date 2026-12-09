@@ -99,6 +99,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("immediate_probe", immediate_probe),
     ("status_out", status_out),
     ("requests", requests),
+    ("request_lifecycle", request_lifecycle),
     ("status_arrays", status_arrays),
     ("status_set", status_set),
     ("all_to_all_varcount", all_to_all_varcount),
@@ -1463,6 +1464,211 @@ impl Sends {
 /// Whether the three public fields of `status` are still the pre-set `-12345`.
 fn is_preset(status: &ffi::MPI_Status) -> bool {
     (status.MPI_SOURCE, status.MPI_TAG, status.MPI_ERROR) == (-12345, -12345, -12345)
+}
+
+/// The request lifecycle, part 1: `MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`, `MPI_Irsend`,
+/// `MPI_Imrecv` and `RSMPI_BSEND_OVERHEAD`. Raw `ffi`, because the steps look at what the safe layer
+/// hides: the request handle after each call. Rank `r` sends step `k` to `next` with the tag
+/// `3000 + 100 * k + r` and three values that differ per step and rank. Every request is completed
+/// with `MPI_Wait` (no `MPI_Waitall`).
+///
+/// Steps: 1 `MPI_Request_free` of an `MPI_Isend` (the handle is `MPI_REQUEST_NULL` afterwards, and the
+/// message still arrives: freeing does not cancel, MPI-4.1 section 3.7.3); 2 `MPI_Cancel` of an
+/// `MPI_Irecv` that no send matches, then `MPI_Wait` (`MPI_Test_cancelled` is 1 and the request is
+/// `MPI_REQUEST_NULL`; a receive that cannot be matched must be cancellable, section 3.8.4);
+/// 3 `MPI_Ibsend` into an attached buffer of `MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes (section
+/// 3.6.1: the size of the packed message plus the overhead is what one message needs), then
+/// `MPI_Buffer_detach`; 4 `MPI_Irsend` after a handshake that proves the receive is posted: the receiver
+/// posts its `MPI_Irecv` and then sends a zero-byte "ready" message, which the sender waits for;
+/// 5 `MPI_Mprobe`, `MPI_Imrecv` and `MPI_Wait` (the message handle is `MPI_MESSAGE_NULL` after
+/// `MPI_Imrecv`, section 3.8.3, and the status of the `MPI_Wait` carries source, tag and count).
+///
+/// Not asserted: anything about cancelling a send (section 3.8.4 does not mandate that it
+/// succeeds), `MPI_ERROR` (undefined after a single-completion call), and what a library leaves in a
+/// request or message handle after a failed call (not defined by the standard).
+fn request_lifecycle(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    let rank = comm.rank();
+    if size < 2 {
+        // The ring needs a second rank; a send to oneself is not guaranteed to complete.
+        if rank == 0 {
+            println!("rank 0: request_lifecycle: NOT EXERCISED: needs at least 2 ranks");
+        }
+        return;
+    }
+    // The tag must stay far below the tag upper bound (at least 32767).
+    assert!(size <= 100, "request_lifecycle: at most 100 ranks");
+    let next = (rank + 1) % size;
+    let prev = (rank + size - 1) % size;
+    let raw = comm.as_raw();
+    let int = i32::equivalent_datatype();
+    let null_request = ffi::RSMPI_REQUEST_NULL();
+    let null_message = ffi::RSMPI_MESSAGE_NULL();
+    let tag = |step: i32, src: i32| 3000 + 100 * step + src;
+    let payload = |step: i32, src: i32| -> Vec<i32> {
+        (0..3).map(|j| step * 100_000 + src * 100 + j).collect()
+    };
+    let wait = |request: &mut ffi::MPI_Request, what: &str| {
+        let rc = unsafe { ffi::MPI_Wait(request, ffi::RSMPI_STATUS_IGNORE()) };
+        check(rc, what);
+        assert_eq!(*request, null_request, "{what}: the request is completed");
+    };
+
+    // Step 1, `MPI_Request_free` of a send whose matching receive is posted by the other rank.
+    {
+        let sent = payload(1, rank);
+        let mut sreq = raw_isend(raw, &sent, next, tag(1, rank));
+        assert_ne!(sreq, null_request, "Isend wrote the request");
+        let rc = unsafe { ffi::MPI_Request_free(&mut sreq) };
+        check(rc, "MPI_Request_free");
+        assert_eq!(sreq, null_request, "Request_free sets REQUEST_NULL");
+        let mut got = vec![-1i32; 3];
+        let mut rreq = raw_irecv(raw, &mut got, prev, tag(1, prev));
+        wait(&mut rreq, "MPI_Wait on the receive of the freed send");
+        assert_eq!(got, payload(1, prev), "the freed send was delivered");
+        // The freed send may still use `sent`: it is released only after every receive is done.
+        comm.barrier();
+    }
+
+    // Step 2, `MPI_Cancel` of a receive that nobody matches: the tag `tag(2, rank)` is never sent.
+    {
+        let mut got = vec![-1i32; 3];
+        let mut rreq = raw_irecv(raw, &mut got, prev, tag(2, rank));
+        let rc = unsafe { ffi::MPI_Cancel(&mut rreq) };
+        check(rc, "MPI_Cancel");
+        assert_ne!(
+            rreq, null_request,
+            "Cancel leaves the request to be completed by Wait"
+        );
+        let mut status = preset_status();
+        let rc = unsafe { ffi::MPI_Wait(&mut rreq, &mut status) };
+        check(rc, "MPI_Wait on the cancelled receive");
+        assert_eq!(rreq, null_request, "Wait frees the cancelled request");
+        let mut cancelled: c_int = -1;
+        let rc = unsafe { ffi::MPI_Test_cancelled(&status, &mut cancelled) };
+        check(rc, "MPI_Test_cancelled");
+        assert_eq!(cancelled, 1, "the receive was cancelled");
+        assert_eq!(got, vec![-1; 3], "a cancelled receive writes nothing");
+        comm.barrier();
+    }
+
+    // Step 3, `MPI_Ibsend` into a buffer of exactly `MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes.
+    {
+        let sent = payload(3, rank);
+        let mut packed: c_int = -1;
+        let rc = unsafe { ffi::MPI_Pack_size(3, int.as_raw(), raw, &mut packed) };
+        check(rc, "MPI_Pack_size");
+        // The buffer is exactly what one message needs (section 3.6.1). Nothing asserts the
+        // value of the overhead itself: a too small one shows as a library error below.
+        // Both terms are small: three ints and a header of at most a few hundred bytes.
+        let attached_size = packed + ffi::RSMPI_BSEND_OVERHEAD();
+        let mut buffer = vec![0u8; attached_size as usize];
+        let rc =
+            unsafe { ffi::MPI_Buffer_attach(buffer.as_mut_ptr() as *mut c_void, attached_size) };
+        check(rc, "MPI_Buffer_attach");
+        let mut got = vec![-1i32; 3];
+        let mut rreq = raw_irecv(raw, &mut got, prev, tag(3, prev));
+        let mut sreq = null_request;
+        let rc = unsafe {
+            ffi::MPI_Ibsend(
+                sent.as_ptr() as *const c_void,
+                3,
+                int.as_raw(),
+                next,
+                tag(3, rank),
+                raw,
+                &mut sreq,
+            )
+        };
+        check(rc, "MPI_Ibsend");
+        assert_ne!(sreq, null_request, "Ibsend wrote the request");
+        wait(&mut sreq, "MPI_Wait on the Ibsend");
+        wait(&mut rreq, "MPI_Wait on the receive of the Ibsend");
+        assert_eq!(got, payload(3, prev), "Ibsend payload");
+        let mut detached: *mut c_void = ptr::null_mut();
+        let mut detached_size: c_int = -1;
+        let rc = unsafe {
+            ffi::MPI_Buffer_detach(
+                &mut detached as *mut *mut c_void as *mut c_void,
+                &mut detached_size,
+            )
+        };
+        check(rc, "MPI_Buffer_detach");
+        assert_eq!(
+            detached,
+            buffer.as_mut_ptr() as *mut c_void,
+            "detach returns the attached buffer"
+        );
+        assert_eq!(detached_size, attached_size, "detach returns its size");
+        comm.barrier();
+    }
+
+    // Step 4, `MPI_Irsend` only once the receive is known to be posted: every rank posts its
+    // receive from `prev`, then tells `prev` so with a zero-byte message, and sends only after
+    // it has been told by `next`.
+    {
+        let sent = payload(4, rank);
+        let mut got = vec![-1i32; 3];
+        let mut rreq = raw_irecv(raw, &mut got, prev, tag(4, prev));
+        let mut ready_sent = raw_isend(raw, &[], prev, tag(6, rank));
+        let mut ready_recv = raw_irecv(raw, &mut [], next, tag(6, next));
+        wait(&mut ready_recv, "MPI_Wait on the ready message");
+        let mut sreq = null_request;
+        let rc = unsafe {
+            ffi::MPI_Irsend(
+                sent.as_ptr() as *const c_void,
+                3,
+                int.as_raw(),
+                next,
+                tag(4, rank),
+                raw,
+                &mut sreq,
+            )
+        };
+        check(rc, "MPI_Irsend");
+        assert_ne!(sreq, null_request, "Irsend wrote the request");
+        wait(&mut sreq, "MPI_Wait on the Irsend");
+        wait(&mut ready_sent, "MPI_Wait on the ready send");
+        wait(&mut rreq, "MPI_Wait on the receive of the Irsend");
+        assert_eq!(got, payload(4, prev), "Irsend payload");
+        comm.barrier();
+    }
+
+    // Step 5, `MPI_Mprobe` + `MPI_Imrecv` + `MPI_Wait`.
+    {
+        let sent = payload(5, rank);
+        let mut sreq = raw_isend(raw, &sent, next, tag(5, rank));
+        let mut message = null_message;
+        let mut probe_status = preset_status();
+        let rc =
+            unsafe { ffi::MPI_Mprobe(prev, tag(5, prev), raw, &mut message, &mut probe_status) };
+        check(rc, "MPI_Mprobe");
+        assert_ne!(message, null_message, "Mprobe wrote the message");
+        let mut got = vec![-1i32; 3];
+        let mut rreq = null_request;
+        let rc = unsafe {
+            ffi::MPI_Imrecv(
+                got.as_mut_ptr() as *mut c_void,
+                3,
+                int.as_raw(),
+                &mut message,
+                &mut rreq,
+            )
+        };
+        check(rc, "MPI_Imrecv");
+        assert_eq!(message, null_message, "Imrecv frees the message");
+        assert_ne!(rreq, null_request, "Imrecv wrote the request");
+        let mut status = preset_status();
+        let rc = unsafe { ffi::MPI_Wait(&mut rreq, &mut status) };
+        check(rc, "MPI_Wait on the Imrecv");
+        assert_eq!(rreq, null_request, "Wait frees the Imrecv request");
+        assert_eq!(status.MPI_SOURCE, prev, "Imrecv source");
+        assert_eq!(status.MPI_TAG, tag(5, prev), "Imrecv tag");
+        assert_eq!(Status::from_raw(status).count(int), 3, "Imrecv count");
+        assert_eq!(got, payload(5, prev), "Imrecv payload");
+        wait(&mut sreq, "MPI_Wait on the send of the Imrecv");
+        comm.barrier();
+    }
 }
 
 /// The status arrays and the request arrays: `MPI_Waitall`, `MPI_Testall`, `MPI_Waitsome`,

@@ -31,6 +31,7 @@ thunk!(MPI_Alltoall(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v 
 thunk!(MPI_Bsend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int, v tag: c_int, h comm) -> c_int);
 thunk!(MPI_Buffer_attach(v buffer: *mut c_void, v size: c_int) -> c_int);
 thunk!(MPI_Buffer_detach(v buffer_addr: *mut c_void, v size: *mut c_int) -> c_int);
+thunk!(MPI_Cancel(hio request) -> c_int);
 thunk!(MPI_Cart_coords(h comm, v rank: c_int, v maxdims: c_int, v coords: *mut c_int) -> c_int);
 thunk!(MPI_Cart_create(h comm_old, v ndims: c_int, v dims: *const c_int, v periods: *const c_int, v reorder: c_int, ho comm_cart) -> c_int);
 thunk!(MPI_Cart_get(h comm, v maxdims: c_int, v dims: *mut c_int, v periods: *mut c_int, v coords: *mut c_int) -> c_int);
@@ -130,6 +131,7 @@ thunk!(MPI_Ialltoall(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v
 thunk!(MPI_Ialltoallv(v sendbuf: *const c_void, v sendcounts: *const c_int, v sdispls: *const c_int, h sendtype, v recvbuf: *mut c_void, v recvcounts: *const c_int, v rdispls: *const c_int, h recvtype, h comm, ho request) -> c_int);
 thunk!(MPI_Ibarrier(h comm, ho request) -> c_int);
 thunk!(MPI_Ibcast(v buffer: *mut c_void, v count: c_int, h datatype, v root: c_int, h comm, ho request) -> c_int);
+thunk!(MPI_Ibsend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int, v tag: c_int, h comm, ho request) -> c_int);
 thunk!(MPI_Iexscan(v sendbuf: *const c_void, v recvbuf: *mut c_void, v count: c_int, h datatype, h op, h comm, ho request) -> c_int);
 thunk!(MPI_Igather(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, v root: c_int, h comm, ho request) -> c_int);
 thunk!(MPI_Igatherv(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v recvbuf: *mut c_void, v recvcounts: *const c_int, v displs: *const c_int, h recvtype, v root: c_int, h comm, ho request) -> c_int);
@@ -150,6 +152,7 @@ thunk!(MPI_Irecv(v buf: *mut c_void, v count: c_int, h datatype, v source: c_int
 thunk!(MPI_Ireduce(v sendbuf: *const c_void, v recvbuf: *mut c_void, v count: c_int, h datatype, h op, v root: c_int, h comm, ho request) -> c_int);
 thunk!(MPI_Ireduce_scatter(v sendbuf: *const c_void, v recvbuf: *mut c_void, v recvcounts: *const c_int, h datatype, h op, h comm, ho request) -> c_int);
 thunk!(MPI_Ireduce_scatter_block(v sendbuf: *const c_void, v recvbuf: *mut c_void, v recvcount: c_int, h datatype, h op, h comm, ho request) -> c_int);
+thunk!(MPI_Irsend(v buf: *const c_void, v count: c_int, h datatype, v dest: c_int, v tag: c_int, h comm, ho request) -> c_int);
 thunk!(MPI_Iscan(v sendbuf: *const c_void, v recvbuf: *mut c_void, v count: c_int, h datatype, h op, h comm, ho request) -> c_int);
 thunk!(MPI_Iscatter(v sendbuf: *const c_void, v sendcount: c_int, h sendtype, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, v root: c_int, h comm, ho request) -> c_int);
 thunk!(MPI_Iscatterv(v sendbuf: *const c_void, v sendcounts: *const c_int, v displs: *const c_int, h sendtype, v recvbuf: *mut c_void, v recvcount: c_int, h recvtype, v root: c_int, h comm, ho request) -> c_int);

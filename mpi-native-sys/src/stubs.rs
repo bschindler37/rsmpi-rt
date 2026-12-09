@@ -51,10 +51,6 @@ pub unsafe fn MPI_Bsend_init(
     crate::stub("MPI_Bsend_init")
 }
 
-pub unsafe fn MPI_Cancel(request: *mut MPI_Request) -> c_int {
-    crate::stub("MPI_Cancel")
-}
-
 pub unsafe fn MPI_Comm_accept(
     port_name: *const c_char,
     info: MPI_Info,
@@ -454,28 +450,6 @@ pub unsafe fn MPI_Ialltoallw(
     crate::stub("MPI_Ialltoallw")
 }
 
-pub unsafe fn MPI_Ibsend(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ibsend")
-}
-
-pub unsafe fn MPI_Imrecv(
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    message: *mut MPI_Message,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Imrecv")
-}
-
 pub unsafe fn MPI_Ineighbor_alltoallw(
     sendbuf: *const c_void,
     sendcounts: *const c_int,
@@ -520,18 +494,6 @@ pub unsafe fn MPI_Intercomm_merge(
     newintracomm: *mut MPI_Comm,
 ) -> c_int {
     crate::stub("MPI_Intercomm_merge")
-}
-
-pub unsafe fn MPI_Irsend(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Irsend")
 }
 
 pub unsafe fn MPI_Message_c2f(message: MPI_Message) -> MPI_Fint {
@@ -615,10 +577,6 @@ pub unsafe fn MPI_Request_c2f(request: MPI_Request) -> MPI_Fint {
 
 pub unsafe fn MPI_Request_f2c(request: MPI_Fint) -> MPI_Request {
     crate::stub("MPI_Request_f2c")
-}
-
-pub unsafe fn MPI_Request_free(request: *mut MPI_Request) -> c_int {
-    crate::stub("MPI_Request_free")
 }
 
 pub unsafe fn MPI_Rget(
@@ -1003,14 +961,6 @@ pub fn RSMPI_BOTTOM() -> *mut c_void {
 
 pub fn RSMPI_BOTTOM_fn() -> *mut c_void {
     crate::stub("RSMPI_BOTTOM_fn")
-}
-
-pub fn RSMPI_BSEND_OVERHEAD() -> c_int {
-    crate::stub("RSMPI_BSEND_OVERHEAD")
-}
-
-pub fn RSMPI_BSEND_OVERHEAD_fn() -> c_int {
-    crate::stub("RSMPI_BSEND_OVERHEAD_fn")
 }
 
 pub fn RSMPI_COMBINER_CONTIGUOUS() -> c_int {
