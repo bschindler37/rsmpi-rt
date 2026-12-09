@@ -1630,6 +1630,22 @@ fn status_arrays(comm: &SimpleCommunicator) {
         let mut sends = Sends::new(dup_raw);
         sends.push(vec![7, 8], next, tag(8, rank, 0));
         sends.push(vec![1, 2, 3], next, tag(8, rank, 1));
+        // Both receives are complete before `MPI_Waitall` is called. On the Open MPI of the older
+        // image a `MPI_Waitall` that blocks while a truncated receive completes stayed in the
+        // library for good in about one run in forty (at 2 and at 4 ranks; the same step with
+        // `MPI_Testall` polling never did in 600 runs), so the call must find its requests done. The status
+        // query does not free them, and its return code (which may carry the truncation) is not
+        // looked at.
+        for request in &rreqs {
+            loop {
+                let mut flag: Count = -1;
+                let mut status = preset_status();
+                let _ = unsafe { ffi::MPI_Request_get_status(*request, &mut flag, &mut status) };
+                if flag != 0 {
+                    break;
+                }
+            }
+        }
         let mut statuses = [preset_status(); 2];
         let rc = unsafe { ffi::MPI_Waitall(2, rreqs.as_mut_ptr(), statuses.as_mut_ptr()) };
         assert_ne!(rc, ffi::RSMPI_SUCCESS(), "Waitall with a truncated receive");
