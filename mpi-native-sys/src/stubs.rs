@@ -39,18 +39,6 @@ pub unsafe fn MPI_Alltoallw(
     crate::stub("MPI_Alltoallw")
 }
 
-pub unsafe fn MPI_Bsend_init(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Bsend_init")
-}
-
 pub unsafe fn MPI_Comm_accept(
     port_name: *const c_char,
     info: MPI_Info,
@@ -465,18 +453,6 @@ pub unsafe fn MPI_Raccumulate(
     crate::stub("MPI_Raccumulate")
 }
 
-pub unsafe fn MPI_Recv_init(
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    source: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Recv_init")
-}
-
 pub unsafe fn MPI_Register_datarep(
     datarep: *const c_char,
     read_conversion_fn: MPI_Datarep_conversion_function,
@@ -539,50 +515,6 @@ pub unsafe fn MPI_Rput(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_Rput")
-}
-
-pub unsafe fn MPI_Rsend_init(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Rsend_init")
-}
-
-pub unsafe fn MPI_Send_init(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Send_init")
-}
-
-pub unsafe fn MPI_Ssend_init(
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    dest: c_int,
-    tag: c_int,
-    comm: MPI_Comm,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_Ssend_init")
-}
-
-pub unsafe fn MPI_Start(request: *mut MPI_Request) -> c_int {
-    crate::stub("MPI_Start")
-}
-
-pub unsafe fn MPI_Startall(count: c_int, array_of_requests: *mut MPI_Request) -> c_int {
-    crate::stub("MPI_Startall")
 }
 
 pub unsafe fn MPI_Status_c2f(c_status: *const MPI_Status, f_status: *mut MPI_Fint) -> c_int {

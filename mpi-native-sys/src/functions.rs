@@ -956,6 +956,41 @@ pub unsafe fn MPI_Waitall(
     rc
 }
 
+/// `MPI_Startall(count, MPI_Request array_of_requests[])`: starts every persistent request of the
+/// array (MPI-4.1 section 3.9). The handles stay the same: a started persistent request is the
+/// same request, now active.
+///
+/// The MPICH arm narrows the caller's handles into a `c_int` scratch ([`RequestSlots`]) and
+/// **copies the slots back whatever `rc` is**, exactly like [`MPI_Waitall`] and the other
+/// request-array calls, so there is one rule for every call that takes an array of requests. The
+/// standard does not change the handles here, so the copy-back writes the values it read, unless a
+/// library changed them (it may on a failed call, which the standard does not define; that
+/// branch is reasoned, not shown). The pointer families pass the caller's array through.
+/// `count == 0` starts nothing, and a count above the inline buffer of the scratch takes the heap.
+pub unsafe fn MPI_Startall(count: c_int, array_of_requests: *mut MPI_Request) -> c_int {
+    let lib = loaded();
+    let n = array_len(count);
+    match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(c_int, *mut c_int) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Startall")));
+            let mut reqs = RequestSlots::begin(array_of_requests, n);
+            let rc = f(count, reqs.as_mut_ptr());
+            reqs.end();
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(c_int, *mut *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Startall")));
+            // The crate is 64-bit only (`types.rs`): `*mut usize` and `*mut *mut c_void` point at
+            // the same 8 bytes.
+            f(count, array_of_requests as *mut *mut c_void)
+        }
+    }
+}
+
 /// `MPI_Testall(count, requests, int *flag, statuses)`: the statuses are read back for all
 /// requests when every request completed (`rc == 0 && *flag != 0`) or the call returned a code of
 /// the class `MPI_ERR_IN_STATUS`. With `*flag == 0` the statuses keep what they had. Otherwise as
@@ -1323,6 +1358,7 @@ mod tests {
         let _: unsafe fn(c_int, c_int, MPI_Comm, *mut MPI_Message, *mut MPI_Status) -> c_int =
             MPI_Mprobe;
         let _: unsafe fn(*mut MPI_Request) -> c_int = MPI_Request_free;
+        let _: unsafe fn(c_int, *mut MPI_Request) -> c_int = MPI_Startall;
         let _: unsafe fn(
             *mut c_void,
             c_int,
