@@ -79,20 +79,12 @@ pub unsafe fn MPI_Comm_create_keyval(
     crate::stub("MPI_Comm_create_keyval")
 }
 
-pub unsafe fn MPI_Comm_disconnect(comm: *mut MPI_Comm) -> c_int {
-    crate::stub("MPI_Comm_disconnect")
-}
-
 pub unsafe fn MPI_Comm_f2c(comm: MPI_Fint) -> MPI_Comm {
     crate::stub("MPI_Comm_f2c")
 }
 
 pub unsafe fn MPI_Comm_join(fd: c_int, intercomm: *mut MPI_Comm) -> c_int {
     crate::stub("MPI_Comm_join")
-}
-
-pub unsafe fn MPI_Comm_remote_group(comm: MPI_Comm, group: *mut MPI_Group) -> c_int {
-    crate::stub("MPI_Comm_remote_group")
 }
 
 pub unsafe fn MPI_Comm_spawn(
@@ -309,25 +301,6 @@ pub unsafe fn MPI_Info_f2c(info: MPI_Fint) -> MPI_Info {
 
 pub unsafe fn MPI_Init(argc: *mut c_int, argv: *mut *mut *mut c_char) -> c_int {
     crate::stub("MPI_Init")
-}
-
-pub unsafe fn MPI_Intercomm_create(
-    local_comm: MPI_Comm,
-    local_leader: c_int,
-    peer_comm: MPI_Comm,
-    remote_leader: c_int,
-    tag: c_int,
-    newintercomm: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Intercomm_create")
-}
-
-pub unsafe fn MPI_Intercomm_merge(
-    intercomm: MPI_Comm,
-    high: c_int,
-    newintracomm: *mut MPI_Comm,
-) -> c_int {
-    crate::stub("MPI_Intercomm_merge")
 }
 
 pub unsafe fn MPI_Message_c2f(message: MPI_Message) -> MPI_Fint {
@@ -1127,14 +1100,6 @@ pub fn RSMPI_REPLACE() -> MPI_Op {
 
 pub fn RSMPI_REPLACE_fn() -> MPI_Op {
     crate::stub("RSMPI_REPLACE_fn")
-}
-
-pub fn RSMPI_ROOT() -> c_int {
-    crate::stub("RSMPI_ROOT")
-}
-
-pub fn RSMPI_ROOT_fn() -> c_int {
-    crate::stub("RSMPI_ROOT_fn")
 }
 
 pub fn RSMPI_TYPE_DUP_FN() -> MPI_Type_copy_attr_function {

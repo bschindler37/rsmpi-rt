@@ -85,6 +85,13 @@ and copies them back **whatever the return code is**, like `MPI_Waitall`, even t
 the handles (one rule for every call that takes an array of requests); the pointer families pass the caller's array
 through. A count of 0 starts nothing, and a count above the inline buffer takes the heap. The `rc != 0` branch is
 reasoned, no test asserts it.
+
+The inter-communicator calls (scenario `intercomm`) are generated entries of `OUT_HANDLE_KINDS`: `MPI_Intercomm_create`,
+`MPI_Intercomm_merge` and `MPI_Comm_remote_group` are `ho`, and `MPI_Comm_disconnect` is `hio` because its `comm` is in/out
+(MPI-4.1 section 11.10.4 sets the handle to `MPI_COMM_NULL`, like `MPI_Comm_free`, which is a hand-written `hio` thunk
+from before the allowlist grew). `RSMPI_ROOT` is a per-family table value (`Consts::root`): the integer literal -3 in
+MPICH and -4 in Open MPI and in the standard ABI, with the header lines cited at the field and at each arm of `consts.rs`.
+The spawn and connect/accept calls stay stubs.
 The calls that complete several requests are hand-written too (scenario `status_arrays`): `MPI_Waitall`,
 `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`, `MPI_Waitany` and `MPI_Testany`. The neutral `MPI_Status` has a
 stride of 80 bytes and the families' `MPI_Status` 20 (MPICH), 24 (Open MPI) and 32 (standard ABI), the value

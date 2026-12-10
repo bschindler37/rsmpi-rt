@@ -78,8 +78,8 @@ REFUSE = {
 
 # The `handle-out` names the generator opens, name by name, together with the test that exercises
 # each (tests/native_collectives.rs: the scenarios `out_handles`, `dist_graph_weights`, `requests`,
-# `mpi_io`, `comm_constructors`, `request_lifecycle`, `mpi_io_nonblocking` and
-# `persistent_requests`). The signature cannot say whether a `*mut MPI_Xxx` is only written (`ho`)
+# `mpi_io`, `comm_constructors`, `request_lifecycle`, `mpi_io_nonblocking`, `persistent_requests`
+# and `intercomm`). The signature cannot say whether a `*mut MPI_Xxx` is only written (`ho`)
 # or passed in and written back (`hio`), so each out-pointer parameter is listed with its kind. A
 # name is opened only when every `*mut` single-handle parameter is in this table and every other
 # parameter is mechanical. All other `handle-out` names stay stubs. Add a name here together with
@@ -186,6 +186,14 @@ OUT_HANDLE_KINDS = {
     "MPI_Rsend_init": {"request": "ho"},
     "MPI_Recv_init": {"request": "ho"},
     "MPI_Start": {"request": "hio"},
+    # Scenario `intercomm` (MPI-4.1 sections 7.6.1, 7.6.2 and 11.10.4). The three constructors only
+    # write their new handle. `MPI_Comm_disconnect` takes the communicator in and out (the standard
+    # sets the handle to `MPI_COMM_NULL`, like `MPI_Comm_free`), so `hio` seeds the slot from the
+    # caller's handle and the copy-back writes `MPI_COMM_NULL` back, only when the call returned 0.
+    "MPI_Intercomm_create": {"newintercomm": "ho"},
+    "MPI_Intercomm_merge": {"newintracomm": "ho"},
+    "MPI_Comm_remote_group": {"group": "ho"},
+    "MPI_Comm_disconnect": {"comm": "hio"},
 }
 
 # The `status-out` names the generator opens, each with the scenario of `tests/native_collectives.rs`

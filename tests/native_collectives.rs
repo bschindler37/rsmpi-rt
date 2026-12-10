@@ -66,7 +66,7 @@ use mpi::{
     datatype::{Partition, PartitionMut},
     ffi,
     point_to_point::Status,
-    raw::AsRaw,
+    raw::{AsRaw, FromRaw},
     topology::SimpleCommunicator,
     traits::*,
     Count,
@@ -121,6 +121,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("in_place", in_place),
     ("dist_graph_weights", dist_graph_weights),
     ("comm_constructors", comm_constructors),
+    ("intercomm", intercomm),
     ("error_class_values", error_class_values),
     ("errors_raised", errors_raised),
     ("attribute_keys", attribute_keys),
@@ -5887,6 +5888,199 @@ fn comm_constructors(comm: &SimpleCommunicator) {
         "MPI_Comm_free",
     );
     assert_eq!(distributed, null_comm, "Comm_free writes COMM_NULL");
+}
+
+/// Inter-communicators made from two intra-communicators, without spawning: `MPI_Intercomm_create`,
+/// `MPI_Comm_remote_group`, `MPI_Intercomm_merge` and `MPI_Comm_disconnect`, with the
+/// inter-communicator `MPI_Bcast` that takes `RSMPI_ROOT()` and `RSMPI_PROC_NULL()` as its `root`.
+/// Section numbers are those of MPI-4.1: 7.6.1 (accessors), 7.6.2 (`MPI_Intercomm_create` and
+/// `_merge`), 6.2.3 and 6.4 (the `root` values of an inter-communicator broadcast) and 11.10.4
+/// (`MPI_Comm_disconnect`, which the standard bars only for `MPI_COMM_WORLD` and
+/// `MPI_COMM_SELF`). The world is split by rank parity, so `-n 2` gives one rank per side and
+/// `-n 4` two. Raw `ffi` for the first inter-communicator; the second one goes through the safe
+/// `InterCommunicator` (`remote_size`, `remote_group`, `merge` and its drop, which calls
+/// `MPI_Comm_disconnect`). A wrong `RSMPI_ROOT()` can leave the broadcast without a matching
+/// partner, so the watchdog is what ends that failure.
+fn intercomm(comm: &SimpleCommunicator) {
+    use mpi::topology::{Color, InterCommunicator, MergeOrder};
+
+    // The tag of the leaders' message through the peer communicator (`MPI_COMM_WORLD`): no other
+    // step of any scenario sends with it, and it is below the guaranteed `MPI_TAG_UB` (32767).
+    const LEADER_TAG: c_int = 7_006;
+    let size = comm.size();
+    let rank = comm.rank();
+    assert!(size >= 2, "the scenario needs at least two ranks");
+    let world = comm.group();
+    let null_comm = ffi::RSMPI_COMM_NULL();
+    let int = ffi::RSMPI_INT32_T();
+    let evens: Vec<c_int> = (0..size).filter(|r| r % 2 == 0).collect();
+    let odds: Vec<c_int> = (0..size).filter(|r| r % 2 == 1).collect();
+    let parity = rank % 2;
+    let (mine, other) = if parity == 0 {
+        (&evens, &odds)
+    } else {
+        (&odds, &evens)
+    };
+
+    // MPI_Comm_split (7.4.2) by parity, then MPI_Intercomm_create (7.6.2): local leader 0, the
+    // other side's lowest world rank as remote leader, `MPI_COMM_WORLD` as the peer communicator.
+    let local = comm
+        .split_by_color(Color::with_value(parity))
+        .expect("MPI_Comm_split with a defined colour");
+    assert_eq!(comm_world_ranks(&local, rank), *mine, "split by parity");
+    let make_inter = |tag: c_int| -> ffi::MPI_Comm {
+        let mut inter = null_comm;
+        check(
+            unsafe {
+                ffi::MPI_Intercomm_create(
+                    local.as_raw(),
+                    0,
+                    comm.as_raw(),
+                    other[0],
+                    tag,
+                    &mut inter,
+                )
+            },
+            "MPI_Intercomm_create",
+        );
+        assert_ne!(
+            inter, null_comm,
+            "MPI_Intercomm_create wrote a communicator"
+        );
+        inter
+    };
+    let mut inter = make_inter(LEADER_TAG);
+
+    // Accessors (7.6.1): the flag, both sizes, and the remote group as ranks of the world.
+    let mut flag = c_int::MIN;
+    check(
+        unsafe { ffi::MPI_Comm_test_inter(inter, &mut flag) },
+        "MPI_Comm_test_inter",
+    );
+    assert_ne!(flag, 0, "the new communicator is an inter-communicator");
+    check(
+        unsafe { ffi::MPI_Comm_test_inter(local.as_raw(), &mut flag) },
+        "MPI_Comm_test_inter of the local part",
+    );
+    assert_eq!(flag, 0, "the split part is an intra-communicator");
+    let mut count = c_int::MIN;
+    check(
+        unsafe { ffi::MPI_Comm_remote_size(inter, &mut count) },
+        "MPI_Comm_remote_size",
+    );
+    assert_eq!(count as usize, other.len(), "remote size");
+    check(
+        unsafe { ffi::MPI_Comm_size(inter, &mut count) },
+        "MPI_Comm_size of the inter-communicator",
+    );
+    assert_eq!(
+        count as usize,
+        mine.len(),
+        "the local size of an inter-communicator"
+    );
+    let remote = new_group(
+        |g| unsafe { ffi::MPI_Comm_remote_group(inter, g) },
+        "MPI_Comm_remote_group",
+    );
+    assert_eq!(
+        group_world_ranks(&remote, &world),
+        *other,
+        "the remote group is the other parity, in order"
+    );
+    drop(remote);
+
+    // MPI_Bcast over the inter-communicator (6.2.3, 6.4), from each side in turn. The root passes
+    // `MPI_ROOT`, the other processes of its group `MPI_PROC_NULL` and leave their buffer alone,
+    // the processes of the other group the root's rank in the remote group.
+    for root_parity in [0, 1] {
+        let root_world = root_parity as c_int; // the lowest world rank of that parity
+        let sent: [i32; 3] = [1000 + root_world, 2000 + root_world, 3000 + root_world];
+        let untouched: [i32; 3] = [-7000 - rank, -8000 - rank, -9000 - rank];
+        let mut buffer;
+        let root_arg;
+        if parity == root_parity {
+            if local.rank() == 0 {
+                buffer = sent;
+                root_arg = ffi::RSMPI_ROOT();
+            } else {
+                buffer = untouched;
+                root_arg = ffi::RSMPI_PROC_NULL();
+            }
+        } else {
+            buffer = [-1; 3];
+            root_arg = 0; // the root is rank 0 of the remote group
+        }
+        check(
+            unsafe { ffi::MPI_Bcast(buffer.as_mut_ptr().cast(), 3, int, root_arg, inter) },
+            "MPI_Bcast over an inter-communicator",
+        );
+        if parity != root_parity {
+            assert_eq!(buffer, sent, "the other group receives the root's values");
+        } else if local.rank() == 0 {
+            assert_eq!(buffer, sent, "the root's buffer is not changed");
+        } else {
+            assert_eq!(
+                buffer, untouched,
+                "MPI_PROC_NULL processes neither send nor receive"
+            );
+        }
+    }
+
+    // MPI_Intercomm_merge (7.6.2): the even side is the low group, so it comes first.
+    let mut merged = null_comm;
+    check(
+        unsafe { ffi::MPI_Intercomm_merge(inter, parity as c_int, &mut merged) },
+        "MPI_Intercomm_merge",
+    );
+    assert_ne!(
+        merged, null_comm,
+        "MPI_Intercomm_merge wrote a communicator"
+    );
+    let merged = unsafe { SimpleCommunicator::from_raw(merged) };
+    assert_eq!(
+        merged.size(),
+        size,
+        "the merged communicator has every rank"
+    );
+    let expected: Vec<c_int> = evens.iter().chain(odds.iter()).copied().collect();
+    assert_eq!(
+        comm_world_ranks(&merged, rank),
+        expected,
+        "merged order: the low (even) group first, each side in its order"
+    );
+    drop(merged);
+
+    // MPI_Comm_disconnect (11.10.4) of the first inter-communicator: the handle becomes null.
+    check(
+        unsafe { ffi::MPI_Comm_disconnect(&mut inter) },
+        "MPI_Comm_disconnect",
+    );
+    assert_eq!(inter, null_comm, "Comm_disconnect writes COMM_NULL");
+
+    // The safe layer on a second inter-communicator (its leaders' message has its own tag).
+    let safe = unsafe { InterCommunicator::try_from_raw(make_inter(LEADER_TAG + 1)) }
+        .expect("MPI_Intercomm_create gives a communicator");
+    assert_eq!(safe.remote_size() as usize, other.len(), "safe remote_size");
+    assert_eq!(
+        group_world_ranks(&safe.remote_group(), &world),
+        *other,
+        "safe remote_group"
+    );
+    let order = if parity == 0 {
+        MergeOrder::Low
+    } else {
+        MergeOrder::High
+    };
+    let merged = safe.merge(order);
+    assert_eq!(
+        comm_world_ranks(&merged, rank),
+        expected,
+        "safe merge order"
+    );
+    drop(merged);
+    // The drop of an `InterCommunicator` calls `MPI_Comm_disconnect` and asserts the handle is null.
+    drop(safe);
+    drop(local);
 }
 
 /// Every predefined error class the backend carries, except `MPI_ERR_LASTCODE`.
