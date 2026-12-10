@@ -13,7 +13,7 @@ caller's handles into a `c_int` scratch and copies them back **whatever the retu
 through. The `rc != 0` branch is reasoned, not shown. The new `persistent_requests` scenario runs a ring of
 `MPI_Send_init` and `MPI_Recv_init` through `MPI_Start` and `MPI_Wait` twice with different values per round, checks
 that the request is inactive and not `MPI_REQUEST_NULL` between rounds and that `MPI_Test` on it returns flag 1 and
-the empty status of MPI-4.1 section 3.7.3, runs `MPI_Startall` over the ring (also with no request) and over 20
+the empty status of MPI-4.1 section 3.7.3, runs `MPI_Startall` over the ring (also with no request) and over 18
 requests (more than the inline buffer holds), runs `MPI_Ssend_init`, `MPI_Rsend_init` after a handshake that proves
 the receive is posted, and `MPI_Bsend_init` in a buffer of `MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes, and
 frees every inactive request with `MPI_Request_free`.

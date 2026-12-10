@@ -1677,9 +1677,13 @@ fn request_lifecycle(comm: &SimpleCommunicator) {
 
 /// The persistent point-to-point requests: `MPI_Send_init`, `MPI_Bsend_init`, `MPI_Ssend_init`,
 /// `MPI_Rsend_init`, `MPI_Recv_init`, `MPI_Start` and `MPI_Startall`. Raw `ffi`, because the steps
-/// look at what the safe layer hides: the request handle after each call. Every step's messages
-/// carry the tag `4000 + 1000 * step + 100 * k + src`, and the values differ per round, per
-/// request `k` and per sending rank `src`. Each rank sends to `next` and receives from `prev`.
+/// look at what the safe layer hides: the request handle after each call. Every message carries
+/// the tag `4000 + 1000 * step + 100 * k + src` (`step` is the step number below, 6 for the
+/// "ready" messages of step 4; `k` is the request index inside a step, at most 9; `src` the sending
+/// rank, at most 99: so at most 10999, far below the tag upper bound of at least 32767), and the
+/// values differ per round (every round of the scenario has a number of its own: 0 and 1 in step 1,
+/// 2 for the first `MPI_Startall`, then 3, 4, 5 and 6 for steps 2 to 5), per request `k` and per
+/// sending rank. Each rank sends to `next` and receives from `prev`.
 /// A persistent request reads its send buffer when it is started (MPI-4.1 section 3.9, as for
 /// `MPI_Isend`), so the steps change the buffers between rounds.
 ///
@@ -1689,13 +1693,13 @@ fn request_lifecycle(comm: &SimpleCommunicator) {
 /// `MPI_Test` on it returns flag 1 and the empty status of section 3.7.3: source `MPI_ANY_SOURCE`,
 /// tag `MPI_ANY_TAG`, count 0 and `MPI_Test_cancelled` false, nothing else, `MPI_ERROR` being
 /// undefined after a single completion); 2 `MPI_Startall` over the same two requests for a third
-/// round, with `count == 0` first (nothing is started), then over 20 requests (more than the 16
-/// the backend keeps inline: 10 tags per neighbour), values checked per request; 3
+/// round, with `count == 0` first (nothing is started), then in step 2 over 18 requests (more than
+/// the 16 the backend keeps inline: 9 tags per neighbour), values checked per request; 3
 /// `MPI_Ssend_init`; 4 `MPI_Rsend_init` after a handshake that proves the receive is posted
 /// (section 3.4: the matching receive must be started before `MPI_Start`); 5 `MPI_Bsend_init` in a
 /// buffer of `MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes (section 3.6.1), detached afterwards.
-/// `MPI_Request_free` of every inactive persistent request closes each step (section 3.9: the
-/// handle is `MPI_REQUEST_NULL` afterwards).
+/// Every persistent request is freed with `MPI_Request_free` once it is inactive (section 3.9 says
+/// when it may be freed; section 3.7.3 says the handle is `MPI_REQUEST_NULL` afterwards).
 ///
 /// Receives are completed with a bounded loop of `MPI_Test` after the first step, so a start that
 /// did not happen fails the step instead of hanging it. No `MPI_Waitall`.
@@ -1712,8 +1716,8 @@ fn persistent_requests(comm: &SimpleCommunicator) {
         }
         return;
     }
-    // The tags must stay far below the tag upper bound (at least 32767): at most 4000 + 1000 * 5
-    // + 100 * 9 + 99.
+    // The tags stay far below the tag upper bound (at least 32767): at most 4000 + 1000 * 6 + 99
+    // for the ready messages and 4000 + 1000 * 2 + 100 * 9 + 99 in step 2.
     assert!(size <= 100, "persistent_requests: at most 100 ranks");
     let next = (rank + 1) % size;
     let prev = (rank + size - 1) % size;
@@ -1820,15 +1824,13 @@ fn persistent_requests(comm: &SimpleCommunicator) {
             "{what}: a persistent request stays allocated"
         );
     };
-    let free_all = |requests: &mut [ffi::MPI_Request], what: &str| {
-        for request in requests {
-            let rc = unsafe { ffi::MPI_Request_free(request) };
-            check(rc, what);
-            assert_eq!(
-                *request, null_request,
-                "{what}: Request_free sets REQUEST_NULL"
-            );
-        }
+    let free = |request: &mut ffi::MPI_Request, what: &str| {
+        let rc = unsafe { ffi::MPI_Request_free(request) };
+        check(rc, what);
+        assert_eq!(
+            *request, null_request,
+            "{what}: Request_free sets REQUEST_NULL"
+        );
     };
     let write = |buf: *mut i32, values: &[i32]| {
         for (j, v) in values.iter().enumerate() {
@@ -1846,10 +1848,10 @@ fn persistent_requests(comm: &SimpleCommunicator) {
         ffi::MPI_Send_init,
         sp,
         next,
-        tag(0, 0, rank),
+        tag(1, 0, rank),
         "MPI_Send_init",
     );
-    let mut rreq = recv_init(rp, prev, tag(0, 0, prev));
+    let mut rreq = recv_init(rp, prev, tag(1, 0, prev));
     for round in 0..2 {
         // The request reads the send buffer at the start, so a changed buffer is a new message.
         write(sp, &payload(round, 0, rank));
@@ -1911,17 +1913,17 @@ fn persistent_requests(comm: &SimpleCommunicator) {
         wait_bounded(&mut rreq, "MPI_Test on the receive of the Startall");
         assert_eq!(read(rp), payload(2, 0, prev), "Startall payload");
     }
-    // Step 2b, `MPI_Startall` over 20 requests: 10 tags to `next` and 10 from `prev`.
+    // Step 2b, `MPI_Startall` over 18 requests: 9 tags to `next` and 9 from `prev`.
     {
-        const K: usize = 10;
-        let mut sbufs: Vec<Vec<i32>> = (0..K).map(|k| payload(0, 1 + k as i32, rank)).collect();
+        const K: usize = 9;
+        let mut sbufs: Vec<Vec<i32>> = (0..K).map(|k| payload(3, 1 + k as i32, rank)).collect();
         let mut rbufs: Vec<Vec<i32>> = vec![vec![-1; 3]; K];
         let mut requests: Vec<ffi::MPI_Request> = Vec::new();
         for (k, buf) in rbufs.iter_mut().enumerate() {
             requests.push(recv_init(
                 buf.as_mut_ptr(),
                 prev,
-                tag(1, 1 + k as i32, prev),
+                tag(2, 1 + k as i32, prev),
             ));
         }
         for (k, buf) in sbufs.iter_mut().enumerate() {
@@ -1929,13 +1931,13 @@ fn persistent_requests(comm: &SimpleCommunicator) {
                 ffi::MPI_Send_init,
                 buf.as_mut_ptr(),
                 next,
-                tag(1, 1 + k as i32, rank),
+                tag(2, 1 + k as i32, rank),
                 "MPI_Send_init",
             ));
         }
         let before = requests.clone();
         assert!(requests.len() > 16, "more requests than the inline buffer");
-        startall(&mut requests, "MPI_Startall of 20 requests");
+        startall(&mut requests, "MPI_Startall of 18 requests");
         assert_eq!(requests, before, "Startall keeps the handles");
         let (recvs, sends) = requests.split_at_mut(K);
         for request in recvs.iter_mut() {
@@ -1947,35 +1949,39 @@ fn persistent_requests(comm: &SimpleCommunicator) {
         for (k, got) in rbufs.iter().enumerate() {
             assert_eq!(
                 *got,
-                payload(0, 1 + k as i32, prev),
+                payload(3, 1 + k as i32, prev),
                 "long Startall payload, request {k}"
             );
         }
-        free_all(&mut requests, "MPI_Request_free of the long Startall");
+        for request in requests.iter_mut() {
+            free(request, "MPI_Request_free of the long Startall");
+        }
     }
     // Step 1's requests are inactive now: free them.
-    free_all(&mut [sreq, rreq], "MPI_Request_free of the ring");
+    free(&mut sreq, "MPI_Request_free of the ring send");
+    free(&mut rreq, "MPI_Request_free of the ring receive");
     comm.barrier();
 
     // Step 3, `MPI_Ssend_init`: the send completes once the receive is started, and every rank
     // starts its receive before it waits for anything.
     {
-        write(sp, &payload(0, 2, rank));
+        write(sp, &payload(4, 0, rank));
         write(rp, &[-1; 3]);
         let mut sreq = send_init(
             ffi::MPI_Ssend_init,
             sp,
             next,
-            tag(2, 0, rank),
+            tag(3, 0, rank),
             "MPI_Ssend_init",
         );
-        let mut rreq = recv_init(rp, prev, tag(2, 0, prev));
+        let mut rreq = recv_init(rp, prev, tag(3, 0, prev));
         start(&mut rreq, "MPI_Start of the receive of the Ssend");
         start(&mut sreq, "MPI_Start of the Ssend");
         wait_bounded(&mut rreq, "MPI_Test on the receive of the Ssend");
         wait(&mut sreq, "MPI_Wait on the Ssend");
-        assert_eq!(read(rp), payload(0, 2, prev), "Ssend payload");
-        free_all(&mut [sreq, rreq], "MPI_Request_free of the Ssend ring");
+        assert_eq!(read(rp), payload(4, 0, prev), "Ssend payload");
+        free(&mut sreq, "MPI_Request_free of the Ssend send");
+        free(&mut rreq, "MPI_Request_free of the Ssend receive");
         comm.barrier();
     }
 
@@ -1983,19 +1989,19 @@ fn persistent_requests(comm: &SimpleCommunicator) {
     // receive from `prev`, then tells `prev` so with a zero-byte message, and starts the ready send
     // only after it has been told by `next`.
     {
-        write(sp, &payload(0, 3, rank));
+        write(sp, &payload(5, 0, rank));
         write(rp, &[-1; 3]);
         let mut sreq = send_init(
             ffi::MPI_Rsend_init,
             sp,
             next,
-            tag(3, 0, rank),
+            tag(4, 0, rank),
             "MPI_Rsend_init",
         );
-        let mut rreq = recv_init(rp, prev, tag(3, 0, prev));
+        let mut rreq = recv_init(rp, prev, tag(4, 0, prev));
         start(&mut rreq, "MPI_Start of the receive of the Rsend");
-        let mut ready_sent = raw_isend(raw, &[], prev, tag(5, 0, rank));
-        let mut ready_recv = raw_irecv(raw, &mut [], next, tag(5, 0, next));
+        let mut ready_sent = raw_isend(raw, &[], prev, tag(6, 0, rank));
+        let mut ready_recv = raw_irecv(raw, &mut [], next, tag(6, 0, next));
         let rc = unsafe { ffi::MPI_Wait(&mut ready_recv, ffi::RSMPI_STATUS_IGNORE()) };
         check(rc, "MPI_Wait on the ready message");
         start(&mut sreq, "MPI_Start of the Rsend");
@@ -2003,8 +2009,9 @@ fn persistent_requests(comm: &SimpleCommunicator) {
         let rc = unsafe { ffi::MPI_Wait(&mut ready_sent, ffi::RSMPI_STATUS_IGNORE()) };
         check(rc, "MPI_Wait on the ready send");
         wait_bounded(&mut rreq, "MPI_Test on the receive of the Rsend");
-        assert_eq!(read(rp), payload(0, 3, prev), "Rsend payload");
-        free_all(&mut [sreq, rreq], "MPI_Request_free of the Rsend ring");
+        assert_eq!(read(rp), payload(5, 0, prev), "Rsend payload");
+        free(&mut sreq, "MPI_Request_free of the Rsend send");
+        free(&mut rreq, "MPI_Request_free of the Rsend receive");
         comm.barrier();
     }
 
@@ -2018,22 +2025,23 @@ fn persistent_requests(comm: &SimpleCommunicator) {
         let rc =
             unsafe { ffi::MPI_Buffer_attach(buffer.as_mut_ptr() as *mut c_void, attached_size) };
         check(rc, "MPI_Buffer_attach");
-        write(sp, &payload(0, 4, rank));
+        write(sp, &payload(6, 0, rank));
         write(rp, &[-1; 3]);
         let mut sreq = send_init(
             ffi::MPI_Bsend_init,
             sp,
             next,
-            tag(4, 0, rank),
+            tag(5, 0, rank),
             "MPI_Bsend_init",
         );
-        let mut rreq = recv_init(rp, prev, tag(4, 0, prev));
+        let mut rreq = recv_init(rp, prev, tag(5, 0, prev));
         start(&mut rreq, "MPI_Start of the receive of the Bsend");
         start(&mut sreq, "MPI_Start of the Bsend");
         wait(&mut sreq, "MPI_Wait on the Bsend");
         wait_bounded(&mut rreq, "MPI_Test on the receive of the Bsend");
-        assert_eq!(read(rp), payload(0, 4, prev), "Bsend payload");
-        free_all(&mut [sreq, rreq], "MPI_Request_free of the Bsend ring");
+        assert_eq!(read(rp), payload(6, 0, prev), "Bsend payload");
+        free(&mut sreq, "MPI_Request_free of the Bsend send");
+        free(&mut rreq, "MPI_Request_free of the Bsend receive");
         let mut detached: *mut c_void = ptr::null_mut();
         let mut detached_size: c_int = -1;
         let rc = unsafe {
