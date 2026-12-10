@@ -204,6 +204,9 @@ STATUS_OUT = {
     "MPI_File_read_at": "mpi_io", "MPI_File_read_at_all": "mpi_io",
     "MPI_File_write": "mpi_io", "MPI_File_write_all": "mpi_io",
     "MPI_File_write_at": "mpi_io", "MPI_File_write_at_all": "mpi_io",
+    # The `_end` of the four split collectives that are not ordered (scenario `mpi_io_split`).
+    "MPI_File_read_all_end": "mpi_io_split", "MPI_File_read_at_all_end": "mpi_io_split",
+    "MPI_File_write_all_end": "mpi_io_split", "MPI_File_write_at_all_end": "mpi_io_split",
 }
 
 # The setters that write the library's status bytes and define no source or tag: `MPI_Status_set_*`.
@@ -227,6 +230,9 @@ CARRIED_FILE = {
     "MPI_File_get_amode", "MPI_File_seek", "MPI_File_get_position", "MPI_File_get_byte_offset",
     "MPI_File_set_view", "MPI_File_get_type_extent", "MPI_File_set_atomicity",
     "MPI_File_get_atomicity", "MPI_File_sync", "MPI_File_set_info", "MPI_File_set_errhandler",
+    # The `_begin` of the four split collectives that are not ordered (scenario `mpi_io_split`).
+    "MPI_File_read_all_begin", "MPI_File_read_at_all_begin",
+    "MPI_File_write_all_begin", "MPI_File_write_at_all_begin",
 }
 FILE_NAMES = (CARRIED_FILE | {n for n in OUT_HANDLE_KINDS if n.startswith("MPI_File_")}
               | {n for n in STATUS_OUT if n.startswith("MPI_File_")})
@@ -235,6 +241,8 @@ SHARED_POINTER_NAMES = {
     "MPI_File_read_shared", "MPI_File_write_shared", "MPI_File_read_ordered",
     "MPI_File_write_ordered", "MPI_File_seek_shared", "MPI_File_get_position_shared",
     "MPI_File_iread_shared", "MPI_File_iwrite_shared",
+    "MPI_File_read_ordered_begin", "MPI_File_read_ordered_end",
+    "MPI_File_write_ordered_begin", "MPI_File_write_ordered_end",
 }
 
 
@@ -252,8 +260,6 @@ def file_reason(name):
     """Why a name with an `MPI_File` argument is not carried."""
     if name in SHARED_POINTER_NAMES:
         return "MPI-IO, later: shared file pointer (hidden pointer file in ROMIO, `sharedfp` component in ompio)"
-    if re.search(r"_(begin|end)$", name):
-        return "MPI-IO, later: split collective (begin/end pairing state, `_end` returns an MPI_Status)"
     if name == "MPI_File_call_errhandler":
         return "MPI-IO, later: callbacks (testable only with a user handler)"
     if re.search(r"_(c2f|f2c)$", name):

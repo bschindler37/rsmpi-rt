@@ -181,10 +181,26 @@ pub static CARRIED: &[(&str, Backing)] = &[
     ),
     ("MPI_File_read", Backing::Symbol("MPI_File_read")),
     ("MPI_File_read_all", Backing::Symbol("MPI_File_read_all")),
+    (
+        "MPI_File_read_all_begin",
+        Backing::Symbol("MPI_File_read_all_begin"),
+    ),
+    (
+        "MPI_File_read_all_end",
+        Backing::Symbol("MPI_File_read_all_end"),
+    ),
     ("MPI_File_read_at", Backing::Symbol("MPI_File_read_at")),
     (
         "MPI_File_read_at_all",
         Backing::Symbol("MPI_File_read_at_all"),
+    ),
+    (
+        "MPI_File_read_at_all_begin",
+        Backing::Symbol("MPI_File_read_at_all_begin"),
+    ),
+    (
+        "MPI_File_read_at_all_end",
+        Backing::Symbol("MPI_File_read_at_all_end"),
     ),
     ("MPI_File_seek", Backing::Symbol("MPI_File_seek")),
     (
@@ -201,10 +217,26 @@ pub static CARRIED: &[(&str, Backing)] = &[
     ("MPI_File_sync", Backing::Symbol("MPI_File_sync")),
     ("MPI_File_write", Backing::Symbol("MPI_File_write")),
     ("MPI_File_write_all", Backing::Symbol("MPI_File_write_all")),
+    (
+        "MPI_File_write_all_begin",
+        Backing::Symbol("MPI_File_write_all_begin"),
+    ),
+    (
+        "MPI_File_write_all_end",
+        Backing::Symbol("MPI_File_write_all_end"),
+    ),
     ("MPI_File_write_at", Backing::Symbol("MPI_File_write_at")),
     (
         "MPI_File_write_at_all",
         Backing::Symbol("MPI_File_write_at_all"),
+    ),
+    (
+        "MPI_File_write_at_all_begin",
+        Backing::Symbol("MPI_File_write_at_all_begin"),
+    ),
+    (
+        "MPI_File_write_at_all_end",
+        Backing::Symbol("MPI_File_write_at_all_end"),
     ),
     ("MPI_Finalize", Backing::Symbol("MPI_Finalize")),
     ("MPI_Finalized", Backing::Symbol("MPI_Finalized")),
@@ -933,19 +965,11 @@ pub static STUBS: &[&str] = &[
     "MPI_File_get_position_shared",
     "MPI_File_iread_shared",
     "MPI_File_iwrite_shared",
-    "MPI_File_read_all_begin",
-    "MPI_File_read_all_end",
-    "MPI_File_read_at_all_begin",
-    "MPI_File_read_at_all_end",
     "MPI_File_read_ordered",
     "MPI_File_read_ordered_begin",
     "MPI_File_read_ordered_end",
     "MPI_File_read_shared",
     "MPI_File_seek_shared",
-    "MPI_File_write_all_begin",
-    "MPI_File_write_all_end",
-    "MPI_File_write_at_all_begin",
-    "MPI_File_write_at_all_end",
     "MPI_File_write_ordered",
     "MPI_File_write_ordered_begin",
     "MPI_File_write_ordered_end",

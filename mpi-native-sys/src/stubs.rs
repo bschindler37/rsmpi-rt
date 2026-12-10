@@ -173,41 +173,6 @@ pub unsafe fn MPI_File_iwrite_shared(
     crate::stub("MPI_File_iwrite_shared")
 }
 
-pub unsafe fn MPI_File_read_all_begin(
-    fh: MPI_File,
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-) -> c_int {
-    crate::stub("MPI_File_read_all_begin")
-}
-
-pub unsafe fn MPI_File_read_all_end(
-    fh: MPI_File,
-    buf: *mut c_void,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_File_read_all_end")
-}
-
-pub unsafe fn MPI_File_read_at_all_begin(
-    fh: MPI_File,
-    offset: MPI_Offset,
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-) -> c_int {
-    crate::stub("MPI_File_read_at_all_begin")
-}
-
-pub unsafe fn MPI_File_read_at_all_end(
-    fh: MPI_File,
-    buf: *mut c_void,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_File_read_at_all_end")
-}
-
 pub unsafe fn MPI_File_read_ordered(
     fh: MPI_File,
     buf: *mut c_void,
@@ -247,41 +212,6 @@ pub unsafe fn MPI_File_read_shared(
 
 pub unsafe fn MPI_File_seek_shared(fh: MPI_File, offset: MPI_Offset, whence: c_int) -> c_int {
     crate::stub("MPI_File_seek_shared")
-}
-
-pub unsafe fn MPI_File_write_all_begin(
-    fh: MPI_File,
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-) -> c_int {
-    crate::stub("MPI_File_write_all_begin")
-}
-
-pub unsafe fn MPI_File_write_all_end(
-    fh: MPI_File,
-    buf: *const c_void,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_File_write_all_end")
-}
-
-pub unsafe fn MPI_File_write_at_all_begin(
-    fh: MPI_File,
-    offset: MPI_Offset,
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-) -> c_int {
-    crate::stub("MPI_File_write_at_all_begin")
-}
-
-pub unsafe fn MPI_File_write_at_all_end(
-    fh: MPI_File,
-    buf: *const c_void,
-    status: *mut MPI_Status,
-) -> c_int {
-    crate::stub("MPI_File_write_at_all_end")
 }
 
 pub unsafe fn MPI_File_write_ordered(
