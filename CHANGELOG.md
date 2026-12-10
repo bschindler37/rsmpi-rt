@@ -85,12 +85,8 @@ scenario reaches each of them, and with them the topology queries `MPI_Topo_test
 `MPI_Dist_graph_neighbors_count` and `MPI_Dist_graph_neighbors`. `MPI_Comm_split_type` is checked for membership and
 key order only, not for which ranks share a node, and `MPI_Comm_get_info` for a usable handle, not for the hint that
 was set (an implementation may drop hints). The `handle-out` names that remain stubs, by group: the nonblocking
-collectives and `MPI_Comm_idup`, the persistent requests (`MPI_*_init`, `MPI_Start`), the derived datatypes, the windows,
-the dynamic processes, `MPI_Op_free`, and
-
 collectives and `MPI_Comm_idup`, the derived datatypes, the windows,
-the intercommunicators and dynamic processes (including `MPI_Comm_remote_group`), `MPI_Op_free`, and
-`MPI_Type_create_f90_*`.
+the dynamic processes, `MPI_Op_free`, and `MPI_Type_create_f90_*`.
 
 `mpi-native-sys` carries the nonblocking collectives that take plain buffers: the sixteen `MPI_I*` collectives
 (`MPI_Ibarrier`, `_Ibcast`, `_Igather`, `_Igatherv`, `_Iscatter`, `_Iscatterv`, `_Iallgather`, `_Iallgatherv`,
