@@ -27,7 +27,7 @@ its own kinds: `f` (by value) and `fp` (`MPI_File *`, written by `MPI_File_open`
 `c_int` slot. A name with an `MPI_File` argument is generated only if it is in `FILE_NAMES` (`CARRIED_FILE`
 plus the `MPI_File_*` keys of `OUT_HANDLE_KINDS` and `STATUS_OUT`) of `gen/classify_stubs.py`, and is added
 there together with a test. Every other MPI-IO name stays a stub with its own reason in `coverage.md`
-(shared file pointer, split collective, nonblocking, ...).
+(shared file pointer including `MPI_File_iread_shared` and `_iwrite_shared`, split collective, callbacks, ...).
 A `*mut MPI_Status` argument is the `s` kind, which reads the status back into the neutral one
 (`read_status`, only when the call returned 0; after a single-completion call `MPI_ERROR` is undefined,
 MPI-4.1 section 3.7.3), but only for the names in the `STATUS_OUT` allowlist of `gen/classify_stubs.py`
@@ -50,7 +50,7 @@ source, tag or error, so the `s` read-back would copy `raw`'s bytes over the cal
 and `MPI_ERROR`, which is harmless for a status that a call produced and wrong for one the caller filled in.
 `MPI_STATUS_IGNORE` is not a valid argument of these calls, and the thunk does not refuse it.
 The `MPI_Count` of `MPI_Status_set_elements_x` passes through like the other `MPI_Count` arguments.
-Every other `MPI_Status` name (the MPI-IO split-collective `_end` and nonblocking calls, the
+Every other `MPI_Status` name (the MPI-IO split-collective `_end` calls, the
 Fortran conversions) stays a stub with the reason in `coverage.md`; the status arrays are hand-written
 (below).
 The request calls are carried one by one (scenario `requests`): `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` are

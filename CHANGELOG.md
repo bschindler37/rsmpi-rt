@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the eight nonblocking MPI-IO data-access calls: `MPI_File_iread`, `_iread_all`, `_iread_at`,
+`_iread_at_all`, `_iwrite`, `_iwrite_all`, `_iwrite_at` and `_iwrite_at_all`. They are generated: the file handle is
+by value (kind `f`), `MPI_Offset` passes through and `request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only
+when the call succeeded (on MPICH the `c_int` slot is copied back only then). The classifier's "later: nonblocking"
+reason no longer applies to them; `MPI_File_iread_shared` and `_iwrite_shared` stay stubs, now with the shared file
+pointer as their reason, as the split collectives and `MPI_File_call_errhandler` keep theirs. The new
+`mpi_io_nonblocking` scenario runs the raw calls on a shared file: every rank writes its own regions with
+`_iwrite_at`, `_iwrite_at_all`, `_iwrite` and `_iwrite_all`, completes each with `MPI_Wait` and checks the element
+count of the waited status; after sync, barrier, sync it reads another rank's regions with the four read forms and
+checks every value; one step keeps an `_iwrite_at` and an `_iread_at` outstanding together. It asserts nothing about
+when a nonblocking write becomes visible before the sync-barrier-sync, and it never completes a request that can
+fail through `MPI_Waitall`.
+
 `mpi-native-sys` carries the first half of the request lifecycle: `MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`,
 `MPI_Irsend`, `MPI_Imrecv` and `RSMPI_BSEND_OVERHEAD`, the `ffi` calls behind the safe layer's `Request::cancel`,
 `immediate_buffered_send`, `immediate_ready_send` and `immediate_matched_receive_into` (the scenario runs the raw
@@ -95,7 +108,7 @@ They are entries of the `STATUS_OUT` table of `gen/classify_stubs.py`, and `FILE
 and checks the counts and the file pointer. `RSMPI_MODE_WRONLY` stays a stub: only a failing read tells it apart
 from `RSMPI_MODE_RDWR`, and MPI-4.1 section 14.2.1 names no error for that read, so a test would rest on behaviour
 the standard does not mandate. The MPI-IO names that remain stubs are the shared file pointer, the split
-collectives (`_begin`/`_end`), the nonblocking calls (`MPI_File_iread*`, `MPI_File_iwrite*`), `MPI_File_call_errhandler`
+collectives (`_begin`/`_end`), `MPI_File_call_errhandler`
 (callbacks) and the Fortran handle conversions (`MPI_File_c2f`, `_f2c`).
 
 `mpi-native-sys` carries the single-request calls: `MPI_Isend`, `MPI_Irecv` and `MPI_Issend` (generated;
@@ -168,7 +181,7 @@ two new kinds, `f` (an `MPI_File` by value) and `fp` (an `MPI_File *`): `MPI_Fil
 all three families, MPICH's ROMIO included, so it is passed through and never narrowed to a
 32-bit handle. The generator opens an MPI-IO name only from an allowlist (`FILE_NAMES` in
 `gen/classify_stubs.py`), and the new `mpi_io` scenario exercises every carried name and constant.
-Reads and writes, the shared file pointer, split collectives, nonblocking I/O, `RSMPI_MODE_WRONLY`,
+Reads and writes, the shared file pointer, split collectives, `RSMPI_MODE_WRONLY`,
 `_UNIQUE_OPEN` and `_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs.
 
 `examples/errors_return` builds on `mpi-native-sys-backend` again: it named the C macro
