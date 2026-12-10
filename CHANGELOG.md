@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the persistent point-to-point requests, the second half of the request lifecycle: the five
+`MPI_Send_init`, `MPI_Bsend_init`, `MPI_Ssend_init`, `MPI_Rsend_init` and `MPI_Recv_init`, `MPI_Start` and
+`MPI_Startall`. They are `ffi` surface only: the safe layer calls none of them. The five `*_init` calls are
+generated `ho` entries like `MPI_Isend`, and `MPI_Start` is a generated `hio` entry like `MPI_Cancel` (a started
+persistent request is the same request, now active, so the slot seeded from the caller's handle is written back
+unchanged). `MPI_Startall` is hand-written on the request-array scratch of `MPI_Waitall`: the MPICH arm narrows the
+caller's handles into a `c_int` scratch and copies them back **whatever the return code is**, the same rule as
+`MPI_Waitall`, although the standard does not change the handles; the pointer families pass the caller's array
+through. The `rc != 0` branch is reasoned, not shown. The new `persistent_requests` scenario runs a ring of
+`MPI_Send_init` and `MPI_Recv_init` through `MPI_Start` and `MPI_Wait` twice with different values per round, checks
+that the request is inactive and not `MPI_REQUEST_NULL` between rounds and that `MPI_Test` on it returns flag 1 and
+the empty status of MPI-4.1 section 3.7.3, runs `MPI_Startall` over the ring (also with no request) and over 18
+requests (more than the inline buffer holds), runs `MPI_Ssend_init`, `MPI_Rsend_init` after a handshake that proves
+the receive is posted, and `MPI_Bsend_init` in a buffer of `MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes, and
+frees every inactive request with `MPI_Request_free`.
+
 `mpi-native-sys` carries the eight nonblocking MPI-IO data-access calls: `MPI_File_iread`, `_iread_all`, `_iread_at`,
 `_iread_at_all`, `_iwrite`, `_iwrite_all`, `_iwrite_at` and `_iwrite_at_all`. They are generated: the file handle is
 by value (kind `f`), `MPI_Offset` passes through and `request` is an `ho` entry of `OUT_HANDLE_KINDS`, written only
@@ -28,8 +44,7 @@ is**, like `MPI_Wait` and `MPI_Mrecv`, while the request `MPI_Imrecv` produces i
 the value of the standard ABI header's comment. The new `request_lifecycle` scenario frees an `MPI_Isend` and
 receives it, cancels an unmatched `MPI_Irecv` and checks `MPI_Test_cancelled`, runs `MPI_Ibsend` in a buffer of
 `MPI_Pack_size + RSMPI_BSEND_OVERHEAD()` bytes, runs `MPI_Irsend` after a handshake that proves the receive is posted,
-and runs `MPI_Mprobe` with `MPI_Imrecv`. It asserts nothing about cancelling a send. Still stubs: the persistent
-requests (`MPI_Send_init` and the other `*_init` calls, `MPI_Start`, `MPI_Startall`).
+and runs `MPI_Mprobe` with `MPI_Imrecv`. It asserts nothing about cancelling a send.
 
 `mpi-native-sys` carries sixteen communicator, topology and group constructors, all generated with their out-handle
 as an `ho` entry of `OUT_HANDLE_KINDS` (the call only writes it; on MPICH the slot is copied back only when the call
@@ -43,7 +58,7 @@ scenario reaches each of them, and with them the topology queries `MPI_Topo_test
 `MPI_Dist_graph_neighbors_count` and `MPI_Dist_graph_neighbors`. `MPI_Comm_split_type` is checked for membership and
 key order only, not for which ranks share a node, and `MPI_Comm_get_info` for a usable handle, not for the hint that
 was set (an implementation may drop hints). The `handle-out` names that remain stubs, by group: the nonblocking
-collectives and `MPI_Comm_idup`, the persistent requests (`MPI_*_init`, `MPI_Start`), the derived datatypes, the windows,
+collectives and `MPI_Comm_idup`, the derived datatypes, the windows,
 the intercommunicators and dynamic processes (including `MPI_Comm_remote_group`), `MPI_Op_free`, and
 `MPI_Type_create_f90_*`.
 
@@ -95,8 +110,7 @@ measurement, and goes through `MPI_Testall`: the Open MPI of the older CI image 
 `MPI_Waitall` that finds a request already completed with an error when the thread level is above
 `MPI_THREAD_SINGLE` (the scenarios ask for `MPI_THREAD_FUNNELED`; `ompi/request/req_wait.c` L225 and L371 at tag
 `v4.1.6`), and a plain C program hangs the same way, so no scenario runs the `MPI_ERR_IN_STATUS` path of
-`MPI_Waitall`), and a call over more requests than the inline buffer holds. Still stubs: the persistent
-requests.
+`MPI_Waitall`), and a call over more requests than the inline buffer holds.
 
 `mpi-native-sys` carries the eight blocking MPI-IO data-access calls: `MPI_File_read`, `_read_all`, `_read_at`,
 `_read_at_all`, `_write`, `_write_all`, `_write_at` and `_write_at_all` (generated; the `MPI_File` is by value, the
@@ -120,8 +134,7 @@ when `MPI_Wait` returns 0 and when `MPI_Test` or `MPI_Request_get_status` return
 through, and the MPICH arm copies its `c_int` slot (which starts from the caller's handle) back
 unconditionally to match. That differs from `ho`/`hio`, which copy only on success; the branch for a nonzero
 return code is reasoned, not shown by a test, because the standard does not say what the request is after a
-failed completion. The new `requests` scenario exercises all six, through the safe layer where it exists. Still
-stubs: the persistent requests.
+failed completion. The new `requests` scenario exercises all six, through the safe layer where it exists.
 
 The `mpi_io` scenario of `tests/native_collectives.rs` checks `MPI_File_preallocate` on each rank's
 own file over `MPI_COMM_SELF` instead of on the shared file

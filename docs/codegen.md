@@ -74,6 +74,16 @@ because on failure no request exists. The `rc != 0` branches are reasoned, no te
 `sizeof(MPII_Bsend_data_t)` (the table carries 96, the value the standard ABI header's comment names for MPICH), Open
 MPI as the literal 128 and the standard ABI as the literal 512. The header lines are cited at the field and at each
 arm of `consts.rs`.
+The persistent point-to-point requests (scenario `persistent_requests`, `ffi` surface only: the safe layer calls none
+of them) are carried as well. `MPI_Send_init`, `MPI_Bsend_init`, `MPI_Ssend_init`, `MPI_Rsend_init` and
+`MPI_Recv_init` are generated `ho` entries like `MPI_Isend`. `MPI_Start` is a generated `hio` entry like `MPI_Cancel`:
+it takes the request by pointer and starts it, and the handle stays the same (the request becomes active, MPI-4.1
+section 3.9), so the slot seeded from the caller's handle is written back unchanged. `MPI_Startall` is hand-written
+on the request-array scratch of the calls below: the MPICH arm narrows the caller's handles into a `c_int` scratch
+and copies them back **whatever the return code is**, like `MPI_Waitall`, even though the standard does not change
+the handles (one rule for every call that takes an array of requests); the pointer families pass the caller's array
+through. A count of 0 starts nothing, and a count above the inline buffer takes the heap. The `rc != 0` branch is
+reasoned, no test asserts it.
 The calls that complete several requests are hand-written too (scenario `status_arrays`): `MPI_Waitall`,
 `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`, `MPI_Waitany` and `MPI_Testany`. The neutral `MPI_Status` has a
 stride of 80 bytes and the families' `MPI_Status` 20 (MPICH), 24 (Open MPI) and 32 (standard ABI), the value

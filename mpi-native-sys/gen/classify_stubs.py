@@ -78,11 +78,12 @@ REFUSE = {
 
 # The `handle-out` names the generator opens, name by name, together with the test that exercises
 # each (tests/native_collectives.rs: the scenarios `out_handles`, `dist_graph_weights`, `requests`,
-# `mpi_io`, `comm_constructors`, `request_lifecycle` and `mpi_io_nonblocking`). The signature cannot say whether a
-# `*mut MPI_Xxx` is only written (`ho`) or passed in and written back (`hio`), so each out-pointer
-# parameter is listed with its kind. A name is opened only when every `*mut` single-handle parameter
-# is in this table and every other parameter is mechanical. All other `handle-out` names stay stubs.
-# Add a name here together with its test.
+# `mpi_io`, `comm_constructors`, `request_lifecycle`, `mpi_io_nonblocking` and
+# `persistent_requests`). The signature cannot say whether a `*mut MPI_Xxx` is only written (`ho`)
+# or passed in and written back (`hio`), so each out-pointer parameter is listed with its kind. A
+# name is opened only when every `*mut` single-handle parameter is in this table and every other
+# parameter is mechanical. All other `handle-out` names stay stubs. Add a name here together with
+# its test.
 OUT_HANDLE_KINDS = {
     "MPI_Comm_group": {"group": "ho"},
     "MPI_Group_incl": {"newgroup": "ho"},
@@ -173,6 +174,18 @@ OUT_HANDLE_KINDS = {
     "MPI_File_iwrite_all": {"request": "ho"},
     "MPI_File_iwrite_at": {"request": "ho"},
     "MPI_File_iwrite_at_all": {"request": "ho"},
+    # Scenario `persistent_requests`. The five `*_init` calls produce a request like `MPI_Isend`;
+    # nothing is started yet. `MPI_Start` takes the request by pointer and starts it, and the
+    # handle stays the same (MPI-4.1 section 3.9: the request becomes active, it is not replaced),
+    # so like `MPI_Cancel` it is `hio`: the slot is seeded from the caller's handle and the
+    # copy-back writes back the same value. `MPI_Startall` is hand-written (`functions.rs`) on the
+    # request-array scratch of `MPI_Waitall`.
+    "MPI_Send_init": {"request": "ho"},
+    "MPI_Bsend_init": {"request": "ho"},
+    "MPI_Ssend_init": {"request": "ho"},
+    "MPI_Rsend_init": {"request": "ho"},
+    "MPI_Recv_init": {"request": "ho"},
+    "MPI_Start": {"request": "hio"},
 }
 
 # The `status-out` names the generator opens, each with the scenario of `tests/native_collectives.rs`

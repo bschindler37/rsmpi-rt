@@ -199,9 +199,8 @@ mod tests {
                 std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0,
                 std::ptr::null_mut(),
             ),
-            // Neighbours of `MPI_Wait` and `MPI_Test`: the persistent starts stay stubs.
-            "Start" => MPI_Start(std::ptr::null_mut()),
-            "Startall" => MPI_Startall(0, std::ptr::null_mut()),
+            // Neighbours of `MPI_Wait` and `MPI_Test`: the Fortran request conversions stay stubs.
+            "Request_c2f" => MPI_Request_c2f(0),
             // Neighbours of `MPI_Alltoallv`.
             "Alltoallw" => MPI_Alltoallw(
                 std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(),

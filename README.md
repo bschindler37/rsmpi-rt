@@ -115,8 +115,11 @@ back. The nonblocking collectives produce a request as well: the sixteen `MPI_I*
 `MPI_Ialltoallw` and `MPI_Ineighbor_alltoallw` stay stubs until the datatype arrays have a handle-array path.
 `MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`, `MPI_Irsend`, `MPI_Imrecv` and `RSMPI_BSEND_OVERHEAD`
 are carried as well (scenario `request_lifecycle`). `MPI_Request_free` and `MPI_Imrecv` write their in/out handle
-back whatever the return code is, like `MPI_Wait`. Every other call that writes an `MPI_Status` or takes a request
-stays a stub: the persistent requests are not carried, and `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are
+back whatever the return code is, like `MPI_Wait`. The persistent point-to-point requests are carried too
+(scenario `persistent_requests`): `MPI_Send_init`, `MPI_Bsend_init`, `MPI_Ssend_init`, `MPI_Rsend_init` and
+`MPI_Recv_init` produce a request like `MPI_Isend`, `MPI_Start` leaves the handle as it is, and `MPI_Startall`
+narrows an MPICH request array like `MPI_Waitall` and copies it back whatever the return code is. Every other call
+that writes an `MPI_Status` or takes a request stays a stub: `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are
 not carried yet.
 MPI-IO is carried for the file calls that take or write no status, for the eight nonblocking data-access calls
 (`MPI_File_iread`, `_iread_all`, `_iread_at`, `_iread_at_all`, `_iwrite`, `_iwrite_all`, `_iwrite_at` and
