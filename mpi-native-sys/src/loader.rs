@@ -355,7 +355,7 @@ pub(crate) fn loaded_for(name: &'static str) -> &'static Loaded {
         Err(e) => {
             static REPORTED: std::sync::Once = std::sync::Once::new();
             REPORTED.call_once(|| eprintln!("{e}"));
-            crate::not_loaded(name)
+            panic!("{e}")
         }
     }
 }
