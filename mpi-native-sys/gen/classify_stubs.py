@@ -78,11 +78,11 @@ REFUSE = {
 
 # The `handle-out` names the generator opens, name by name, together with the test that exercises
 # each (tests/native_collectives.rs: the scenarios `out_handles`, `dist_graph_weights`, `requests`,
-# `mpi_io` and `comm_constructors`). The signature cannot say whether a `*mut MPI_Xxx` is only
-# written (`ho`) or passed in and written back (`hio`), so each out-pointer parameter is listed
-# with its kind. A name is opened only when every `*mut` single-handle parameter is in this table
-# and every other parameter is mechanical. All other `handle-out` names stay stubs. Add a name here
-# together with its test.
+# `mpi_io`, `comm_constructors` and `request_lifecycle`). The signature cannot say whether a
+# `*mut MPI_Xxx` is only written (`ho`) or passed in and written back (`hio`), so each out-pointer
+# parameter is listed with its kind. A name is opened only when every `*mut` single-handle parameter
+# is in this table and every other parameter is mechanical. All other `handle-out` names stay stubs.
+# Add a name here together with its test.
 OUT_HANDLE_KINDS = {
     "MPI_Comm_group": {"group": "ho"},
     "MPI_Group_incl": {"newgroup": "ho"},
@@ -154,6 +154,14 @@ OUT_HANDLE_KINDS = {
     # pointer families pass the caller's pointer through, so when they write does not matter. The
     # communicator is usable only after the request completed (scenario `nonblocking_collectives`).
     "MPI_Comm_idup": {"newcomm": "ho", "request": "ho"},
+    # Scenario `request_lifecycle`. `MPI_Ibsend` and `MPI_Irsend` produce a request like
+    # `MPI_Isend`. `MPI_Cancel` takes the request by pointer but leaves it alone (MPI-4.1 section
+    # 3.8.4), so `hio` seeds the slot from the caller's handle and the copy-back writes back the same
+    # value. `MPI_Request_free` and `MPI_Imrecv` are hand-written (`functions.rs`): their handles are
+    # written back whatever the return code is, like `MPI_Wait` and `MPI_Mrecv`.
+    "MPI_Ibsend": {"request": "ho"},
+    "MPI_Irsend": {"request": "ho"},
+    "MPI_Cancel": {"request": "hio"},
 }
 
 # The `status-out` names the generator opens, each with the scenario of `tests/native_collectives.rs`

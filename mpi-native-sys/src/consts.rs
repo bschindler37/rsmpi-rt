@@ -103,6 +103,15 @@ pub struct Consts {
     pub graph: c_int,
     pub dist_graph: c_int,
     pub comm_type_shared: c_int,
+    /// `MPI_BSEND_OVERHEAD`: the bytes a buffered send adds to its message in the attached buffer
+    /// (MPI-4.1 section 3.6.1). MPICH `v4.3.2` `src/include/mpi.h.in` L523 defines it as
+    /// `@BSEND_OVERHEAD@`, filled in by `configure.ac` L3733-L3761 with
+    /// `sizeof(MPII_Bsend_data_t)`, so it is a build-time value of the library: the table carries
+    /// 96, the value the standard ABI header's comment names for MPICH (`mpi.h` L297). Open MPI
+    /// `v5.0.10` `ompi/include/mpi.h.in` L555 is the literal 128 (`size of bsend header + ptr`);
+    /// standard ABI `d224b2bf` `mpi.h` L297 is the literal 512. A value larger than the library's
+    /// own is safe for a caller (it only attaches more bytes), a smaller one is not.
+    pub bsend_overhead: c_int,
     pub max_processor_name: c_int,
     pub max_library_version_string: c_int,
     // Error classes (predefined, not the MPI-4 additions), predefined attribute keys, the type
@@ -353,6 +362,9 @@ impl Consts {
                 cart: 2,
                 dist_graph: 3,
                 comm_type_shared: 1,
+                // MPICH `v4.3.2` `mpi.h.in` L523 `@BSEND_OVERHEAD@` (`sizeof(MPII_Bsend_data_t)`, a
+                // build-time value; see the field doc), 96 per `d224b2bf` `mpi.h` L297.
+                bsend_overhead: 96,
                 max_processor_name: 128,
                 max_library_version_string: 8192,
                 err_access: 20,
@@ -553,6 +565,8 @@ impl Consts {
                 graph: 212,
                 dist_graph: 213,
                 comm_type_shared: 221,
+                // Standard ABI `d224b2bf` `mpi.h` L297: the literal 512.
+                bsend_overhead: 512,
                 max_processor_name: 256,
                 max_library_version_string: 8192,
                 err_access: 20,
@@ -756,6 +770,8 @@ impl Consts {
                 graph: 2,
                 dist_graph: 3,
                 comm_type_shared: 0,
+                // Open MPI `v5.0.10` `ompi/include/mpi.h.in` L555: the literal 128.
+                bsend_overhead: 128,
                 max_processor_name: 256,
                 max_library_version_string: 256,
                 err_access: 20,
@@ -1028,6 +1044,13 @@ mod tests {
             (-2, -1, -1, -3)
         );
         assert_eq!((m.status_offsets.0, a.status_offsets.0), (8, 0));
+        // `MPI_BSEND_OVERHEAD` (drift-resistance only, the values repeat the table's literals): the
+        // scenario `request_lifecycle` is what shows a library accepts a buffer of that overhead.
+        let o = Consts::for_family(Family::OpenMpi, |_| 0);
+        assert_eq!(
+            (m.bsend_overhead, o.bsend_overhead, a.bsend_overhead),
+            (96, 128, 512)
+        );
         // `sizeof(MPI_Status)` (drift-resistance only: the values repeat the table's literals,
         // they do not check the library): five `int`s, four `int`s and a `size_t`, three `int`s
         // and `int[5]`.

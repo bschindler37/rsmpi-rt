@@ -585,6 +585,102 @@ pub unsafe fn MPI_Test(
     rc
 }
 
+/// `MPI_Request_free(MPI_Request *request)`: the request is in/out (the library sets it to
+/// `MPI_REQUEST_NULL` "upon successful return", MPI-4.1 section 3.7.3). Freeing an active request
+/// only marks it for freeing and does not cancel it: the operation completes by itself.
+///
+/// **The request is written back whatever `rc` is**, like [`MPI_Wait`] and [`MPI_Mrecv`], and not
+/// only on success like the generated `hio` kind (`MPI_Group_free`). The MPICH arm hands the
+/// library a `c_int` slot that starts from the caller's handle, so the copy-back changes nothing
+/// if the library left the slot alone, and the pointer families pass the caller's pointer
+/// through, so the caller sees whatever the library wrote. The same rule for every call that
+/// takes a request in and out means one thing to remember. What a library leaves in the request
+/// after a failed free is not defined by the standard, so no test asserts it: the `rc != 0` branch
+/// is reasoned, not shown.
+pub unsafe fn MPI_Request_free(request: *mut MPI_Request) -> c_int {
+    let lib = loaded();
+    match lib.family {
+        Family::Mpich => {
+            type F = unsafe extern "C" fn(*mut c_int) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Request_free")));
+            let mut slot: c_int = to_int(*request);
+            let rc = f(&mut slot);
+            *request = from_int(slot);
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(*mut *mut c_void) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Request_free")));
+            // The crate is 64-bit only (`types.rs`): `*mut usize` and `*mut *mut c_void` point at
+            // the same 8 bytes.
+            f(request as *mut *mut c_void)
+        }
+    }
+}
+
+/// `MPI_Imrecv(buf, count, datatype, MPI_Message *message, MPI_Request *request)`: the message
+/// handle is in/out (the library sets it to `MPI_MESSAGE_NULL` once the receive is posted,
+/// MPI-4.1 section 3.8.3) and the request is out.
+///
+/// **The message is written back whatever `rc` is**, like [`MPI_Mrecv`] (the MPICH slot starts
+/// from the caller's handle, so a call that left it alone changes nothing). **The request is
+/// written only when the call succeeded**, like the generated `ho` kind of [`MPI_Isend`]: on
+/// failure no request exists, and the MPICH slot would start at zero, which is not a handle the
+/// caller ever had. The `rc != 0` branches are reasoned, not shown.
+pub unsafe fn MPI_Imrecv(
+    buf: *mut c_void,
+    count: c_int,
+    datatype: MPI_Datatype,
+    message: *mut MPI_Message,
+    request: *mut MPI_Request,
+) -> c_int {
+    let lib = loaded();
+    match lib.family {
+        Family::Mpich => {
+            type F =
+                unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut c_int, *mut c_int) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Imrecv")));
+            let mut message_slot: c_int = to_int(*message);
+            let mut request_slot: c_int = 0;
+            let rc = f(
+                buf,
+                count,
+                to_int(datatype),
+                &mut message_slot,
+                &mut request_slot,
+            );
+            *message = from_int(message_slot);
+            if rc == 0 {
+                *request = from_int(request_slot);
+            }
+            rc
+        }
+        Family::OpenMpi | Family::StandardAbi => {
+            type F = unsafe extern "C" fn(
+                *mut c_void,
+                c_int,
+                *mut c_void,
+                *mut *mut c_void,
+                *mut *mut c_void,
+            ) -> c_int;
+            static FN: OnceLock<usize> = OnceLock::new();
+            let f: F = std::mem::transmute(*FN.get_or_init(|| resolve(lib, "MPI_Imrecv")));
+            // Both handles are 8 bytes (`types.rs`). The pointer families pass the caller's
+            // memory through, so a failed call leaves the request wherever the library left it.
+            f(
+                buf,
+                count,
+                to_ptr(datatype),
+                message as *mut *mut c_void,
+                request as *mut *mut c_void,
+            )
+        }
+    }
+}
+
 /// `MPI_Request_get_status(MPI_Request request, int *flag, MPI_Status *status)`: like
 /// [`MPI_Test`], but the request is taken by value and is neither freed nor changed, so it stays
 /// active and a later `MPI_Wait` or `MPI_Test` completes it. The status is read back only when
@@ -1226,6 +1322,7 @@ mod tests {
         ) -> c_int = MPI_Recv;
         let _: unsafe fn(c_int, c_int, MPI_Comm, *mut MPI_Message, *mut MPI_Status) -> c_int =
             MPI_Mprobe;
+        let _: unsafe fn(*mut MPI_Request) -> c_int = MPI_Request_free;
         let _: unsafe fn(
             *mut c_void,
             c_int,
@@ -1233,6 +1330,13 @@ mod tests {
             *mut MPI_Message,
             *mut MPI_Status,
         ) -> c_int = MPI_Mrecv;
+        let _: unsafe fn(
+            *mut c_void,
+            c_int,
+            MPI_Datatype,
+            *mut MPI_Message,
+            *mut MPI_Request,
+        ) -> c_int = MPI_Imrecv;
         let _: unsafe fn(*mut MPI_Request, *mut MPI_Status) -> c_int = MPI_Wait;
         let _: unsafe fn(*mut MPI_Request, *mut c_int, *mut MPI_Status) -> c_int = MPI_Test;
         let _: unsafe fn(MPI_Request, *mut c_int, *mut MPI_Status) -> c_int =

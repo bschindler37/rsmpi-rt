@@ -68,6 +68,12 @@ constant!(RSMPI_FILE_NULL, RSMPI_FILE_NULL_fn, MPI_File, file_null);
 constant!(RSMPI_ANY_SOURCE, RSMPI_ANY_SOURCE_fn, c_int, any_source);
 constant!(RSMPI_ANY_TAG, RSMPI_ANY_TAG_fn, c_int, any_tag);
 constant!(RSMPI_PROC_NULL, RSMPI_PROC_NULL_fn, c_int, proc_null);
+constant!(
+    RSMPI_BSEND_OVERHEAD,
+    RSMPI_BSEND_OVERHEAD_fn,
+    c_int,
+    bsend_overhead
+);
 constant!(RSMPI_UNDEFINED, RSMPI_UNDEFINED_fn, c_int, undefined);
 constant!(
     RSMPI_THREAD_SINGLE,

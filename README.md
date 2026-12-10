@@ -113,9 +113,11 @@ and define no source, tag or error, so the thunk passes the caller's status to t
 back. The nonblocking collectives produce a request as well: the sixteen `MPI_I*` collectives, the four
 `MPI_Ineighbor_*` forms without `w` and `MPI_Comm_idup` are carried (scenario `nonblocking_collectives`), while
 `MPI_Ialltoallw` and `MPI_Ineighbor_alltoallw` stay stubs until the datatype arrays have a handle-array path.
-Every other call that writes an `MPI_Status` or takes a request stays a stub: `MPI_Request_free`,
-`MPI_Cancel` and the persistent requests are not carried, and `MPI_Status_c2f`/`_f2c` (the Fortran
-conversion) are not carried yet.
+`MPI_Request_free`, `MPI_Cancel`, `MPI_Ibsend`, `MPI_Irsend`, `MPI_Imrecv` and `RSMPI_BSEND_OVERHEAD`
+are carried as well (scenario `request_lifecycle`). `MPI_Request_free` and `MPI_Imrecv` write their in/out handle
+back whatever the return code is, like `MPI_Wait`. Every other call that writes an `MPI_Status` or takes a request
+stays a stub: the persistent requests are not carried, and `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are
+not carried yet.
 MPI-IO is carried for the file calls that take or write no status, and for the eight blocking data-access
 calls (`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`, `_write_at` and
 `_write_at_all`, scenario `mpi_io`: the status is read back like the other generated `s` calls, and the

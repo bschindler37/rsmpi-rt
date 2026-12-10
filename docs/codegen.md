@@ -63,6 +63,17 @@ through, so the caller sees whatever the library wrote); this differs from `ho`/
 when the call returned 0. What a library leaves in the request after a failed completion is not defined by the
 standard, so that branch is reasoned and no test asserts it. `MPI_Request_get_status` takes the request by value
 and does not free it.
+The request-lifecycle calls (scenario `request_lifecycle`) follow the same split. `MPI_Ibsend` and `MPI_Irsend` are
+generated `ho` entries like `MPI_Isend`. `MPI_Cancel` is a generated `hio` entry: it takes the request by pointer but
+leaves it alone (the request is completed by a later `MPI_Wait`), so the slot seeded from the caller's handle is
+written back unchanged. `MPI_Request_free` and `MPI_Imrecv` are hand-written because their in/out handle is written
+back **whatever the return code is**, like `MPI_Wait` and `MPI_Mrecv`: the request of `MPI_Request_free` and the
+message of `MPI_Imrecv`. The request that `MPI_Imrecv` produces is written only when the call returned 0, like `ho`,
+because on failure no request exists. The `rc != 0` branches are reasoned, no test asserts them.
+`RSMPI_BSEND_OVERHEAD` is a per-family table value (`Consts::bsend_overhead`): MPICH defines it at configure time as
+`sizeof(MPII_Bsend_data_t)` (the table carries 96, the value the standard ABI header's comment names for MPICH), Open
+MPI as the literal 128 and the standard ABI as the literal 512. The header lines are cited at the field and at each
+arm of `consts.rs`.
 The calls that complete several requests are hand-written too (scenario `status_arrays`): `MPI_Waitall`,
 `MPI_Testall`, `MPI_Waitsome`, `MPI_Testsome`, `MPI_Waitany` and `MPI_Testany`. The neutral `MPI_Status` has a
 stride of 80 bytes and the families' `MPI_Status` 20 (MPICH), 24 (Open MPI) and 32 (standard ABI), the value
@@ -112,7 +123,7 @@ null in every family. Only `RSMPI_IN_PLACE`, `RSMPI_UNWEIGHTED` and `RSMPI_WEIGH
 carried so far (tested by the scenarios `in_place` and `dist_graph_weights`); the others stay
 stubs until a test can reach them, and `coverage.md` says why. `MPI_BUFFER_AUTOMATIC` (`-2` in
 MPICH, `2` in the standard ABI, not defined by Open MPI) has no accessor in the `mpi-rt-sys` surface,
-so it is not in `coverage.md`; it needs one together with buffered send.
+so it is not in `coverage.md`; it needs one together with a test of the automatic buffer (`MPI_Ibsend` itself is carried).
 
 ## Regenerating
 
