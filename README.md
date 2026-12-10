@@ -123,7 +123,10 @@ that writes an `MPI_Status` or takes a request stays a stub: `MPI_Status_c2f`/`_
 not carried yet.
 MPI-IO is carried for the file calls that take or write no status, for the eight nonblocking data-access calls
 (`MPI_File_iread`, `_iread_all`, `_iread_at`, `_iread_at_all`, `_iwrite`, `_iwrite_all`, `_iwrite_at` and
-`_iwrite_at_all`, scenario `mpi_io_nonblocking`: the request is an `ho` out-handle, completed with `MPI_Wait`), and for the eight blocking data-access
+`_iwrite_at_all`, scenario `mpi_io_nonblocking`: the request is an `ho` out-handle, completed with `MPI_Wait`), for the
+four pairs of split collective data-access calls that are not ordered (`MPI_File_read_all_begin` and `_end`,
+`_read_at_all_begin` and `_end`, `_write_all_begin` and `_end`, `_write_at_all_begin` and `_end`, scenario
+`mpi_io_split`: the `_end` calls read their status back like the other generated `s` calls), and for the eight blocking data-access
 calls (`MPI_File_read`, `_read_all`, `_read_at`, `_read_at_all`, `_write`, `_write_all`, `_write_at` and
 `_write_at_all`, scenario `mpi_io`: the status is read back like the other generated `s` calls, and the
 count of a short read at the end of the file is the number of elements read). The calls are `MPI_File_open`,
@@ -133,7 +136,7 @@ count of a short read at the end of the file is the number of elements read). Th
 `_set_errhandler`, with `RSMPI_FILE_NULL`, the file modes `RSMPI_MODE_CREATE`, `_RDONLY`, `_RDWR`, `_EXCL`,
 `_DELETE_ON_CLOSE` and `_APPEND`, and `RSMPI_SEEK_SET`, `_CUR` and `_END`. `MPI_File` is a pointer in every
 family (ROMIO's `ADIOI_FileD *` in MPICH too), so it is never narrowed to a 32-bit handle. The shared file
-pointer, split collectives, `MPI_Register_datarep`, `RSMPI_MODE_WRONLY` (MPI-4.1 section
+pointer (including the ordered split collectives `MPI_File_read_ordered_begin`, `_end` and the two `write` forms), `MPI_Register_datarep`, `RSMPI_MODE_WRONLY` (MPI-4.1 section
 14.2.1 names no error for a read from a write-only file, so a test would rest on unmandated behaviour),
 `RSMPI_MODE_UNIQUE_OPEN`, `RSMPI_MODE_SEQUENTIAL` and `RSMPI_DISPLACEMENT_CURRENT` stay stubs. An MPICH
 built without ROMIO exports no `MPI_File_*` symbol (unconfirmed: no CI lane runs such a library, see

@@ -111,6 +111,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("predefined_datatypes", predefined_datatypes),
     ("mpi_io", mpi_io),
     ("mpi_io_nonblocking", mpi_io_nonblocking),
+    ("mpi_io_split", mpi_io_split),
     (
         "all_reduce_arithmetic_and_bit_ops",
         all_reduce_arithmetic_and_bit_ops,
@@ -4240,6 +4241,255 @@ fn mpi_io_nonblocking(comm: &SimpleCommunicator) {
         written(next, 4),
         "the fresh region of the next rank"
     );
+
+    file_close(&mut fh);
+    comm.barrier();
+    if rank == 0 {
+        let name = c_path(&shared);
+        check(
+            unsafe { ffi::MPI_File_delete(name.as_ptr(), info_null) },
+            "MPI_File_delete",
+        );
+        assert!(!shared.exists(), "MPI_File_delete removed the file");
+    }
+    comm.barrier();
+}
+
+/// The four split collective data-access pairs that are not ordered: `MPI_File_read_all_begin` /
+/// `_end`, `_read_at_all_begin` / `_end`, `_write_all_begin` / `_end` and `_write_at_all_begin` /
+/// `_end`. The `_begin` calls have the file by value (kind `f`) and no status; the `_end` calls
+/// write a status (kind `s`).
+///
+/// Every rank opens one shared file and sets a byte view (displacement 0, etype and filetype
+/// `MPI_BYTE`, so offsets count bytes and `K` `i32` elements are `4 * K` of them). Each of the
+/// three write calls gets a region of its own, `K` elements per rank; element `j` of rank `r` in
+/// call `c` is `value(r, c, j)`, which differs for every rank, call and index. Steps:
+///
+/// 1. `_write_at_all_begin` (call 0), then a point-to-point exchange of `MPI_Sendrecv` on the
+///    scenario's communicator with the values checked, which touches neither the buffer nor the
+///    file, then `_write_at_all_end` with a status whose `MPI_Get_count` is the element count;
+/// 2. the individual file pointer: `MPI_File_seek`, then `_write_all_begin` / `_end` (call 1) with
+///    a status (count checked), and again for call 2 with `MPI_STATUS_IGNORE`;
+/// 3. after sync, barrier, sync (MPI-4.1 section 14.6.1) every rank reads the regions of the next
+///    rank: `_read_at_all_begin` / `_end` (call 0), then after a seek `_read_all_begin` / `_end`
+///    (calls 1 and 2); the count of each status and every value is checked.
+///
+/// The rules of MPI-4.1 section 14.4.5 the scenario relies on: a file handle has at most one
+/// active split collective operation, so every pair is ended before the next begins; no other
+/// collective operation on the file handle runs between a begin and its end (the exchange is
+/// point-to-point on the communicator, and the syncs, the seeks and the barriers are outside the
+/// pairs); the buffer of a begin is not touched until the end; every rank calls the same pairs in
+/// the same order; a begin and its end name the same buffer. A matched pair composes one data
+/// access for the consistency semantics (section 14.6.1), which is why the reads come after a
+/// sync-barrier-sync. Nothing is asserted about when the data of a pair is visible before its
+/// end, about whether the begin or the end does the transfer (section 14.4.5 leaves that to the
+/// implementation), about the file pointer, or about `MPI_SOURCE`, `MPI_TAG` and `MPI_ERROR` of
+/// the statuses. No request exists, so `MPI_Waitall` is never called, and `MPI_File_preallocate`
+/// is never called. The file is removed by a guard, also when an assertion fails.
+fn mpi_io_split(comm: &SimpleCommunicator) {
+    let rank = comm.rank();
+    let size = comm.size();
+    assert!(
+        size <= 100,
+        "mpi_io_split: at most 100 ranks (the value layout)"
+    );
+    let world = comm.as_raw();
+    let int32 = ffi::RSMPI_INT32_T();
+    let info_null = ffi::RSMPI_INFO_NULL();
+    let set = ffi::RSMPI_SEEK_SET();
+    let native = b"native\0";
+
+    let shared = shared_temp_path(comm, "rsmpi-native-iosplit");
+    let _guard = RemoveOnDrop(shared.clone());
+    let (rc, mut fh) = file_open(
+        world,
+        &shared,
+        ffi::RSMPI_MODE_CREATE() | ffi::RSMPI_MODE_RDWR(),
+    );
+    check(rc, "MPI_File_open");
+    assert_ne!(fh, ffi::RSMPI_FILE_NULL(), "File_open wrote a handle");
+    check(
+        unsafe { ffi::MPI_File_set_atomicity(fh, 0) },
+        "MPI_File_set_atomicity (nonatomic)",
+    );
+    check(
+        unsafe {
+            ffi::MPI_File_set_view(
+                fh,
+                0,
+                ffi::RSMPI_BYTE(),
+                ffi::RSMPI_BYTE(),
+                native.as_ptr().cast(),
+                info_null,
+            )
+        },
+        "MPI_File_set_view (bytes)",
+    );
+
+    const K: usize = 5;
+    // Values stay below 400_000 for at most 100 ranks, and injective as in `mpi_io`.
+    let value = |r: i32, call: usize, j: usize| -> i32 {
+        100_000 * (call as i32 + 1) + 1000 * (r + 1) + j as i32
+    };
+    let region = |call: usize, r: i32| -> ffi::MPI_Offset {
+        ((call * size as usize + r as usize) * K * size_of::<i32>()) as ffi::MPI_Offset
+    };
+    let written = |r: i32, call: usize| -> Vec<i32> { (0..K).map(|j| value(r, call, j)).collect() };
+    let next = (rank + 1) % size;
+    let prev = (rank + size - 1) % size;
+    let k = K as c_int;
+    let unread = -1;
+    let publish = || {
+        check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync (before)");
+        comm.barrier();
+        check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync (after)");
+    };
+
+    // 1. `_write_at_all_begin` (call 0), an exchange with the neighbours, `_write_at_all_end`.
+    {
+        let data = written(rank, 0);
+        check(
+            unsafe {
+                ffi::MPI_File_write_at_all_begin(
+                    fh,
+                    region(0, rank),
+                    data.as_ptr().cast(),
+                    k,
+                    int32,
+                )
+            },
+            "MPI_File_write_at_all_begin",
+        );
+        // Work between begin and end that touches neither `data` nor the file.
+        let note = |r: i32| -> [i32; 3] { [7_000 + r, 7_100 + 2 * r, 7_200 + 3 * r] };
+        let send = note(rank);
+        let mut recv = [unread; 3];
+        check(
+            unsafe {
+                ffi::MPI_Sendrecv(
+                    send.as_ptr().cast(),
+                    3,
+                    int32,
+                    next,
+                    77,
+                    recv.as_mut_ptr().cast(),
+                    3,
+                    int32,
+                    prev,
+                    77,
+                    world,
+                    ffi::RSMPI_STATUS_IGNORE(),
+                )
+            },
+            "MPI_Sendrecv between begin and end",
+        );
+        assert_eq!(recv, note(prev), "the exchange between begin and end");
+        let mut status = preset_status();
+        check(
+            unsafe { ffi::MPI_File_write_at_all_end(fh, data.as_ptr().cast(), &mut status) },
+            "MPI_File_write_at_all_end",
+        );
+        assert_eq!(
+            counts(&status, int32),
+            (k, k),
+            "MPI_File_write_at_all_end counts"
+        );
+    }
+
+    // 2. The individual file pointer: seek, then `_write_all_begin` / `_end`: call 1 with a
+    // status, call 2 with `MPI_STATUS_IGNORE`.
+    for call in [1, 2] {
+        assert_eq!(
+            file_seek(fh, region(call, rank), set),
+            region(call, rank),
+            "seek to this rank's region"
+        );
+        let data = written(rank, call);
+        check(
+            unsafe { ffi::MPI_File_write_all_begin(fh, data.as_ptr().cast(), k, int32) },
+            "MPI_File_write_all_begin",
+        );
+        if call == 1 {
+            let mut status = preset_status();
+            check(
+                unsafe { ffi::MPI_File_write_all_end(fh, data.as_ptr().cast(), &mut status) },
+                "MPI_File_write_all_end",
+            );
+            assert_eq!(
+                counts(&status, int32),
+                (k, k),
+                "MPI_File_write_all_end counts"
+            );
+        } else {
+            check(
+                unsafe {
+                    ffi::MPI_File_write_all_end(
+                        fh,
+                        data.as_ptr().cast(),
+                        ffi::RSMPI_STATUS_IGNORE(),
+                    )
+                },
+                "MPI_File_write_all_end (STATUS_IGNORE)",
+            );
+        }
+    }
+    publish();
+
+    // 3. Reads of the next rank's regions: `_read_at_all` (call 0), then, after a seek,
+    // `_read_all` (calls 1 and 2).
+    for call in 0..3 {
+        let pointer = call > 0;
+        let name = if pointer {
+            "MPI_File_read_all_end"
+        } else {
+            "MPI_File_read_at_all_end"
+        };
+        if pointer {
+            assert_eq!(
+                file_seek(fh, region(call, next), set),
+                region(call, next),
+                "seek to the next rank's region"
+            );
+        }
+        let mut got = [unread; K];
+        check(
+            unsafe {
+                if pointer {
+                    ffi::MPI_File_read_all_begin(fh, got.as_mut_ptr().cast(), k, int32)
+                } else {
+                    ffi::MPI_File_read_at_all_begin(
+                        fh,
+                        region(call, next),
+                        got.as_mut_ptr().cast(),
+                        k,
+                        int32,
+                    )
+                }
+            },
+            "a read _begin",
+        );
+        let mut status = preset_status();
+        check(
+            unsafe {
+                if pointer {
+                    ffi::MPI_File_read_all_end(fh, got.as_mut_ptr().cast(), &mut status)
+                } else {
+                    ffi::MPI_File_read_at_all_end(fh, got.as_mut_ptr().cast(), &mut status)
+                }
+            },
+            name,
+        );
+        assert_eq!(
+            counts(&status, int32),
+            (k, k),
+            "{name} counts (call {call})"
+        );
+        assert_eq!(
+            got.to_vec(),
+            written(next, call),
+            "{name}: the next rank's values (call {call})"
+        );
+    }
 
     file_close(&mut fh);
     comm.barrier();
