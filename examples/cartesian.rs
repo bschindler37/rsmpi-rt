@@ -41,6 +41,25 @@ fn main() {
     assert!(0 <= xrank && xrank < 2);
     assert!(0 <= yrank && yrank < 2);
 
+    // Every coordinate of the grid is valid, coordinate 0 of the non-periodic dimension included;
+    // the coordinates of each rank map back to that rank.
+    assert_eq!(cart_comm.rank(), cart_comm.coordinates_to_rank(&coords));
+    for x in 0..dims[0] {
+        for y in 0..dims[1] {
+            let rank = cart_comm.coordinates_to_rank(&[x, y]);
+            assert_eq!(vec![x, y], cart_comm.rank_to_coordinates(rank));
+        }
+    }
+    // The periodic dimension wraps, so -1 is the last coordinate and `dims[1]` the first.
+    assert_eq!(
+        cart_comm.coordinates_to_rank(&[xrank, dims[1] - 1]),
+        cart_comm.coordinates_to_rank(&[xrank, -1])
+    );
+    assert_eq!(
+        cart_comm.coordinates_to_rank(&[xrank, 0]),
+        cart_comm.coordinates_to_rank(&[xrank, dims[1]])
+    );
+
     let xcomm = cart_comm.subgroup(&[true, false]);
     let ycomm = cart_comm.subgroup(&[false, true]);
 

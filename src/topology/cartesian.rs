@@ -206,8 +206,8 @@ impl CartesianCommunicator {
     /// Coordinates in periodic axes that are out of range are shifted back into the dimensions of
     /// the communiactor.
     ///
-    /// Panics if any coordinates in non-periodic axes are outside the dimensions of the
-    /// communicator.
+    /// Panics if any coordinates in non-periodic axes are outside `0..dims[i]`, where `dims[i]` is
+    /// the size of axis i.
     ///
     /// # Parameters
     /// * `coords` - `coords[i]` is a location offset in axis i
@@ -232,15 +232,15 @@ impl CartesianCommunicator {
         for (i, coord) in coords.iter().enumerate() {
             if !layout.periods[i] {
                 assert!(
-                    *coord > 0,
-                    "The non-periodic coordinate (coords[{}] = {}) must be greater than 0.",
+                    *coord >= 0,
+                    "The non-periodic coordinate (coords[{}] = {}) must not be negative.",
                     i,
                     *coord
                 );
                 assert!(
-                    *coord <= layout.dims[i],
-                    "The non-period coordinate (coords[{}] = {}) must be within the bounds of the \
-                     CartesianCoordinator (dims[{}] = {})",
+                    *coord < layout.dims[i],
+                    "The non-periodic coordinate (coords[{}] = {}) must be less than the size of \
+                     its dimension in the CartesianCommunicator (dims[{}] = {})",
                     i,
                     *coord,
                     i,

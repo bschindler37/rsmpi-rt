@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Fix: `CartesianCommunicator::coordinates_to_rank` of the safe layer checked the coordinates of a non-periodic
+dimension against `1..=dims[i]` where MPI's `MPI_Cart_rank` takes `0..dims[i]`, so coordinate 0 panicked although it is
+valid, and `dims[i]` passed the check and went to MPI. The check is now `0 <= coord < dims[i]`; a periodic dimension is
+unchanged (any coordinate, MPI wraps it). An out-of-range coordinate of a non-periodic dimension still panics; the panic
+messages are reworded (they said "non-period" and "CartesianCoordinator"). The new `cartesian_coords` scenario converts
+every coordinate of a grid with one non-periodic and one periodic dimension to its rank and back, and `examples/cartesian.rs`
+does the same.
+
 `mpi-native-sys` carries the inter-communicators that do not need dynamic processes: `MPI_Intercomm_create`,
 `MPI_Intercomm_merge`, `MPI_Comm_remote_group`, `MPI_Comm_disconnect` and `RSMPI_ROOT`(`_fn`). The first three are
 generated `ho` entries of `OUT_HANDLE_KINDS` like the communicator constructors, `MPI_Comm_disconnect` a generated `hio`

@@ -120,6 +120,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("all_reduce_maxloc_minloc", all_reduce_maxloc_minloc),
     ("in_place", in_place),
     ("dist_graph_weights", dist_graph_weights),
+    ("cartesian_coords", cartesian_coords),
     ("comm_constructors", comm_constructors),
     ("intercomm", intercomm),
     ("error_class_values", error_class_values),
@@ -5714,13 +5715,7 @@ fn comm_constructors(comm: &SimpleCommunicator) {
         (i64::from(rank) % d1) as Count,
     ];
     assert_eq!(layout.coords, coords, "Cart_get coords (row-major)");
-    // `coordinates_to_rank` checked is not used: its range check rejects coordinate 0 on a
-    // non-periodic dimension (`> 0` where `>= 0` is meant).
-    assert_eq!(
-        unsafe { cart.coordinates_to_rank_unchecked(&coords) },
-        rank,
-        "Cart_rank"
-    );
+    assert_eq!(cart.coordinates_to_rank(&coords), rank, "Cart_rank");
     // Shift along the periodic dimension 0 wraps around; along dimension 1 it ends at the edge.
     let at = |c0: i64, c1: i64| (c0 * d1 + c1) as c_int;
     let (c0, c1) = (i64::from(coords[0]), i64::from(coords[1]));
@@ -5732,8 +5727,8 @@ fn comm_constructors(comm: &SimpleCommunicator) {
         ),
         "Cart_shift in the periodic dimension"
     );
-    // Raw, because the safe `shift` panics for a displacement that leaves a non-periodic
-    // dimension, which is the case checked here: the edge gives MPI_PROC_NULL.
+    // Raw on purpose: this scenario exercises the `MPI_Cart_shift` thunk itself; at the edge of
+    // the non-periodic dimension it gives MPI_PROC_NULL (the safe `shift` maps that to `None`).
     let (mut source, mut destination): (c_int, c_int) = (-2, -2);
     check(
         unsafe { ffi::MPI_Cart_shift(cart.as_raw(), 1, 1, &mut source, &mut destination) },
@@ -7381,4 +7376,96 @@ fn nonblocking_collectives(comm: &SimpleCommunicator) {
         "MPI_Comm_free of the duplicate",
     );
     assert_eq!(duplicate, ffi::RSMPI_COMM_NULL(), "the duplicate is freed");
+}
+
+/// `CartesianCommunicator::coordinates_to_rank` of the safe layer on a grid with a non-periodic
+/// dimension 0 and a periodic dimension 1 (MPI-4.1 8.5.5, `MPI_Cart_rank`: coordinates are
+/// `0 <= coords(i) < dims(i)`; a periodic dimension wraps any other value, out-of-range
+/// coordinates are erroneous for a non-periodic one). The dimensions come from `MPI_Dims_create`
+/// (`[2, 1]` at `-n 2`, `[2, 2]` at `-n 4`), so dimension 0 always has at least two coordinates
+/// and the corners with coordinate 0 and `dims[i] - 1` are both in the grid. Every coordinate of
+/// the grid is converted to a rank and back, on every rank. The check of the safe layer used to
+/// reject coordinate 0 of a non-periodic dimension and let `dims[i]` through to MPI.
+fn cartesian_coords(comm: &SimpleCommunicator) {
+    let size = comm.size();
+    assert!(size >= 2, "the scenario needs at least two ranks");
+    let mut dims = [0 as Count; 2];
+    check(
+        unsafe { ffi::MPI_Dims_create(size, 2, dims.as_mut_ptr()) },
+        "MPI_Dims_create",
+    );
+    let cart = comm
+        .create_cartesian_communicator(&dims, &[false, true], false)
+        .expect("every rank is in the grid");
+    let layout = cart.get_layout();
+    assert_eq!(layout.dims, dims, "Cart_get dims");
+    assert_eq!(layout.periods, [false, true], "Cart_get periods");
+    assert!(
+        dims[0] >= 2,
+        "dimension 0 has coordinates 0 and dims[0] - 1"
+    );
+
+    // Every coordinate of the grid maps to a rank that maps back to the same coordinate; each
+    // rank occurs once, so the map is onto 0..size.
+    let mut seen = vec![false; size as usize];
+    for c0 in 0..dims[0] {
+        for c1 in 0..dims[1] {
+            let rank = cart.coordinates_to_rank(&[c0, c1]);
+            assert!(
+                (0..size).contains(&rank),
+                "Cart_rank of ({c0}, {c1}) is a rank of the communicator, got {rank}"
+            );
+            assert_eq!(
+                cart.rank_to_coordinates(rank),
+                [c0, c1],
+                "Cart_coords inverts Cart_rank at ({c0}, {c1})"
+            );
+            assert!(!seen[rank as usize], "rank {rank} is taken twice");
+            seen[rank as usize] = true;
+        }
+    }
+    assert!(seen.iter().all(|&s| s), "every rank has a coordinate");
+
+    // Every rank maps to coordinates inside the grid and back to itself.
+    for rank in 0..size {
+        let coords = cart.rank_to_coordinates(rank);
+        assert!(
+            (0..dims[0]).contains(&coords[0]) && (0..dims[1]).contains(&coords[1]),
+            "coordinates {coords:?} of rank {rank} are inside the grid"
+        );
+        assert_eq!(
+            cart.coordinates_to_rank(&coords),
+            rank,
+            "Cart_rank inverts Cart_coords at rank {rank}"
+        );
+    }
+
+    // The periodic dimension 1 wraps coordinates outside 0..dims[1] (here -1 and dims[1], and
+    // one more full turn each way).
+    for c0 in 0..dims[0] {
+        for c1 in [-1, dims[1], -dims[1] - 1, 2 * dims[1]] {
+            let wrapped = c1.rem_euclid(dims[1]);
+            assert_eq!(
+                cart.coordinates_to_rank(&[c0, c1]),
+                cart.coordinates_to_rank(&[c0, wrapped]),
+                "the periodic coordinate {c1} wraps to {wrapped} (dims[1] = {})",
+                dims[1]
+            );
+        }
+    }
+
+    // A coordinate outside 0..dims[0] of the non-periodic dimension is rejected before any MPI
+    // call that could fail, so the panic leaves the library usable: the next call still works.
+    for bad in [-1, dims[0]] {
+        let outcome = catch_unwind(AssertUnwindSafe(|| cart.coordinates_to_rank(&[bad, 0])));
+        assert!(
+            outcome.is_err(),
+            "the non-periodic coordinate {bad} is out of range and must panic"
+        );
+    }
+    assert_eq!(
+        cart.coordinates_to_rank(&layout.coords),
+        cart.rank(),
+        "MPI is usable after the caught panics"
+    );
 }
