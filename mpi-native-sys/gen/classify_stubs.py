@@ -78,7 +78,7 @@ REFUSE = {
 
 # The `handle-out` names the generator opens, name by name, together with the test that exercises
 # each (tests/native_collectives.rs: the scenarios `out_handles`, `dist_graph_weights`, `requests`,
-# `mpi_io`, `comm_constructors` and `request_lifecycle`). The signature cannot say whether a
+# `mpi_io`, `comm_constructors`, `request_lifecycle` and `mpi_io_nonblocking`). The signature cannot say whether a
 # `*mut MPI_Xxx` is only written (`ho`) or passed in and written back (`hio`), so each out-pointer
 # parameter is listed with its kind. A name is opened only when every `*mut` single-handle parameter
 # is in this table and every other parameter is mechanical. All other `handle-out` names stay stubs.
@@ -162,6 +162,17 @@ OUT_HANDLE_KINDS = {
     "MPI_Ibsend": {"request": "ho"},
     "MPI_Irsend": {"request": "ho"},
     "MPI_Cancel": {"request": "hio"},
+    # Scenario `mpi_io_nonblocking`: the eight nonblocking MPI-IO data-access calls. The file handle
+    # is by value (kind `f`, so these are also `FILE_NAMES`) and the request is only written, when
+    # the call succeeded. The `_shared` forms stay stubs (shared file pointer).
+    "MPI_File_iread": {"request": "ho"},
+    "MPI_File_iread_all": {"request": "ho"},
+    "MPI_File_iread_at": {"request": "ho"},
+    "MPI_File_iread_at_all": {"request": "ho"},
+    "MPI_File_iwrite": {"request": "ho"},
+    "MPI_File_iwrite_all": {"request": "ho"},
+    "MPI_File_iwrite_at": {"request": "ho"},
+    "MPI_File_iwrite_at_all": {"request": "ho"},
 }
 
 # The `status-out` names the generator opens, each with the scenario of `tests/native_collectives.rs`
@@ -210,6 +221,7 @@ FILE_NAMES = (CARRIED_FILE | {n for n in OUT_HANDLE_KINDS if n.startswith("MPI_F
 SHARED_POINTER_NAMES = {
     "MPI_File_read_shared", "MPI_File_write_shared", "MPI_File_read_ordered",
     "MPI_File_write_ordered", "MPI_File_seek_shared", "MPI_File_get_position_shared",
+    "MPI_File_iread_shared", "MPI_File_iwrite_shared",
 }
 
 
@@ -229,8 +241,6 @@ def file_reason(name):
         return "MPI-IO, later: shared file pointer (hidden pointer file in ROMIO, `sharedfp` component in ompio)"
     if re.search(r"_(begin|end)$", name):
         return "MPI-IO, later: split collective (begin/end pairing state, `_end` returns an MPI_Status)"
-    if re.match(r"MPI_File_i(read|write)", name):
-        return "MPI-IO, later: nonblocking (MPI_Request out, completed with a status)"
     if name == "MPI_File_call_errhandler":
         return "MPI-IO, later: callbacks (testable only with a user handler)"
     if re.search(r"_(c2f|f2c)$", name):

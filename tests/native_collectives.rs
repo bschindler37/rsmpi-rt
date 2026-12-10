@@ -109,6 +109,7 @@ const SCENARIOS: &[(&str, Scenario)] = &[
     ("out_handle_failures", out_handle_failures),
     ("predefined_datatypes", predefined_datatypes),
     ("mpi_io", mpi_io),
+    ("mpi_io_nonblocking", mpi_io_nonblocking),
     (
         "all_reduce_arithmetic_and_bit_ops",
         all_reduce_arithmetic_and_bit_ops,
@@ -2879,6 +2880,32 @@ fn file_errhandler(file: ffi::MPI_File) -> ffi::MPI_Errhandler {
     seen
 }
 
+/// A temporary file name that every rank of `comm` agrees on: rank 0 chooses it and broadcasts it.
+/// The process, the time and the size of the run keep the 2-rank and 4-rank runs and concurrent
+/// jobs apart. The ranks share the temporary directory (one node, as in CI).
+fn shared_temp_path(comm: &SimpleCommunicator, prefix: &str) -> PathBuf {
+    let mut name = [0u8; 256];
+    if comm.rank() == 0 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "{prefix}-{}-{nanos}-n{}",
+            std::process::id(),
+            comm.size()
+        ));
+        let text = path.to_str().expect("the temporary path is UTF-8");
+        assert!(text.len() < name.len(), "temporary path too long: {text}");
+        name[..text.len()].copy_from_slice(text.as_bytes());
+    }
+    comm.process_at_rank(0).broadcast_into(&mut name[..]);
+    let len = name
+        .iter()
+        .position(|b| *b == 0)
+        .expect("a NUL-terminated name");
+    PathBuf::from(std::str::from_utf8(&name[..len]).expect("a UTF-8 name"))
+}
+
 /// The MPI-IO calls that write no `MPI_Status`: `fp` (`MPI_File_open`, `MPI_File_close`), `f`
 /// (every other call takes the file by value), `ho` (`get_group`, `get_info`, `get_view`,
 /// `get_errhandler`) and `hio` (`MPI_Group_free`, `MPI_Info_free`), and every file mode and
@@ -2927,25 +2954,7 @@ fn mpi_io(comm: &SimpleCommunicator) {
 
     // Rank 0 chooses the name: the process, the time and the size of the run keep the 2-rank
     // and 4-rank runs and concurrent jobs apart.
-    let mut name = [0u8; 256];
-    if rank == 0 {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let path = std::env::temp_dir().join(format!(
-            "rsmpi-native-io-{}-{nanos}-n{size}",
-            std::process::id()
-        ));
-        let text = path.to_str().expect("the temporary path is UTF-8");
-        assert!(text.len() < name.len(), "temporary path too long: {text}");
-        name[..text.len()].copy_from_slice(text.as_bytes());
-    }
-    comm.process_at_rank(0).broadcast_into(&mut name[..]);
-    let len = name
-        .iter()
-        .position(|b| *b == 0)
-        .expect("a NUL-terminated name");
-    let shared = PathBuf::from(std::str::from_utf8(&name[..len]).expect("a UTF-8 name"));
+    let shared = shared_temp_path(comm, "rsmpi-native-io");
     let per_rank =
         |r: i32, suffix: &str| PathBuf::from(format!("{}.r{r}{suffix}", shared.display()));
     let own = per_rank(rank, "");
@@ -3557,6 +3566,304 @@ fn mpi_io(comm: &SimpleCommunicator) {
     assert!(!own.exists(), "MPI_File_delete removed this rank's file");
 
     // No rank removes a file (the guards) before every rank is done.
+    comm.barrier();
+}
+
+/// Completes one nonblocking MPI-IO request with `MPI_Wait` and returns its status. The request
+/// must be a handle the call wrote (`ho`): `MPI_Wait` frees it and writes `MPI_REQUEST_NULL`.
+fn wait_io(request: &mut ffi::MPI_Request, what: &str) -> ffi::MPI_Status {
+    assert_ne!(
+        *request,
+        ffi::RSMPI_REQUEST_NULL(),
+        "{what}: the call wrote a request"
+    );
+    let mut status = preset_status();
+    check(unsafe { ffi::MPI_Wait(request, &mut status) }, what);
+    assert_eq!(
+        *request,
+        ffi::RSMPI_REQUEST_NULL(),
+        "{what}: Wait frees the request"
+    );
+    status
+}
+
+/// The eight nonblocking MPI-IO data-access calls (`MPI_File_iread`, `_iread_all`, `_iread_at`,
+/// `_iread_at_all`, `_iwrite`, `_iwrite_all`, `_iwrite_at` and `_iwrite_at_all`), generated with
+/// the file by value (kind `f`), `MPI_Offset` by value and the request as `ho`.
+///
+/// Every rank opens one shared file and sets a byte view (displacement 0, etype and filetype
+/// `MPI_BYTE`, so offsets count bytes and `K` `i32` elements are `4 * K` of them). Each of the
+/// five calls below gets a region of its own, `K` elements per rank; element `j` of rank `r` in
+/// call `c` is `value(r, c, j)`, which differs for every rank, call and index. Steps:
+///
+/// 1. every rank writes its own regions with `_iwrite_at` (call 0) and `_iwrite_at_all` (call 1);
+/// 2. the individual file pointer forms, `MPI_File_seek` then `_iwrite` (call 2) and `_iwrite_all`
+///    (call 3);
+/// 3. after sync, barrier, sync (MPI-4.1 section 14.6.1) every rank reads the regions of the next
+///    rank with `_iread_at`, `_iread_at_all`, and, after a seek, `_iread` and `_iread_all`;
+/// 4. two requests outstanding at once, an `_iwrite_at` of a fresh region (call 4) and an
+///    `_iread_at` of the next rank's call 1 region, each completed by its own `MPI_Wait`; the
+///    fresh regions are read back after another sync, barrier, sync.
+///
+/// Every request is completed with `MPI_Wait` and the count of the waited status is the number
+/// of elements (MPI-4.1 section 14.4.1: for nonblocking routines the status comes from the
+/// completion call). The collective forms are called by every rank in the same order (section
+/// 14.6.5). Nothing is asserted about when a nonblocking write becomes visible to another rank
+/// before the sync-barrier-sync, about `MPI_SOURCE`, `MPI_TAG` and `MPI_ERROR` of the statuses,
+/// or about the file pointer after a nonblocking call. No request is passed to `MPI_Waitall`,
+/// and `MPI_File_preallocate` is never called. The file is removed by a guard, also when an
+/// assertion fails.
+fn mpi_io_nonblocking(comm: &SimpleCommunicator) {
+    let rank = comm.rank();
+    let size = comm.size();
+    assert!(
+        size <= 100,
+        "mpi_io_nonblocking: at most 100 ranks (the value layout)"
+    );
+    let world = comm.as_raw();
+    let int32 = ffi::RSMPI_INT32_T();
+    let info_null = ffi::RSMPI_INFO_NULL();
+    let set = ffi::RSMPI_SEEK_SET();
+    let native = b"native\0";
+
+    let shared = shared_temp_path(comm, "rsmpi-native-ionb");
+    let _guard = RemoveOnDrop(shared.clone());
+    let (rc, mut fh) = file_open(
+        world,
+        &shared,
+        ffi::RSMPI_MODE_CREATE() | ffi::RSMPI_MODE_RDWR(),
+    );
+    check(rc, "MPI_File_open");
+    assert_ne!(fh, ffi::RSMPI_FILE_NULL(), "File_open wrote a handle");
+    check(
+        unsafe { ffi::MPI_File_set_atomicity(fh, 0) },
+        "MPI_File_set_atomicity (nonatomic)",
+    );
+    check(
+        unsafe {
+            ffi::MPI_File_set_view(
+                fh,
+                0,
+                ffi::RSMPI_BYTE(),
+                ffi::RSMPI_BYTE(),
+                native.as_ptr().cast(),
+                info_null,
+            )
+        },
+        "MPI_File_set_view (bytes)",
+    );
+
+    const K: usize = 5;
+    // Values stay below 600_000 for at most 100 ranks, and injective as in `mpi_io`.
+    let value = |r: i32, call: usize, j: usize| -> i32 {
+        100_000 * (call as i32 + 1) + 1000 * (r + 1) + j as i32
+    };
+    let region = |call: usize, r: i32| -> ffi::MPI_Offset {
+        ((call * size as usize + r as usize) * K * size_of::<i32>()) as ffi::MPI_Offset
+    };
+    let written = |r: i32, call: usize| -> Vec<i32> { (0..K).map(|j| value(r, call, j)).collect() };
+    let next = (rank + 1) % size;
+    let k = K as c_int;
+    let unread = -1;
+    let publish = || {
+        check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync (before)");
+        comm.barrier();
+        check(unsafe { ffi::MPI_File_sync(fh) }, "MPI_File_sync (after)");
+    };
+    let null_request = ffi::RSMPI_REQUEST_NULL();
+
+    // 1. Explicit offsets: `_iwrite_at` (call 0), `_iwrite_at_all` (call 1).
+    for (call, collective) in [(0, false), (1, true)] {
+        let name = if collective {
+            "MPI_File_iwrite_at_all"
+        } else {
+            "MPI_File_iwrite_at"
+        };
+        let data = written(rank, call);
+        let mut request = null_request;
+        let rc = unsafe {
+            if collective {
+                ffi::MPI_File_iwrite_at_all(
+                    fh,
+                    region(call, rank),
+                    data.as_ptr().cast(),
+                    k,
+                    int32,
+                    &mut request,
+                )
+            } else {
+                ffi::MPI_File_iwrite_at(
+                    fh,
+                    region(call, rank),
+                    data.as_ptr().cast(),
+                    k,
+                    int32,
+                    &mut request,
+                )
+            }
+        };
+        check(rc, name);
+        let status = wait_io(&mut request, name);
+        assert_eq!(counts(&status, int32), (k, k), "{name} counts");
+    }
+
+    // 2. The individual file pointer: seek, then `_iwrite` (call 2) and `_iwrite_all` (call 3).
+    for (call, collective) in [(2, false), (3, true)] {
+        let name = if collective {
+            "MPI_File_iwrite_all"
+        } else {
+            "MPI_File_iwrite"
+        };
+        assert_eq!(
+            file_seek(fh, region(call, rank), set),
+            region(call, rank),
+            "seek to this rank's region"
+        );
+        let data = written(rank, call);
+        let mut request = null_request;
+        let rc = unsafe {
+            if collective {
+                ffi::MPI_File_iwrite_all(fh, data.as_ptr().cast(), k, int32, &mut request)
+            } else {
+                ffi::MPI_File_iwrite(fh, data.as_ptr().cast(), k, int32, &mut request)
+            }
+        };
+        check(rc, name);
+        let status = wait_io(&mut request, name);
+        assert_eq!(counts(&status, int32), (k, k), "{name} counts");
+    }
+    publish();
+
+    // 3. Reads of the next rank's regions: explicit offsets (calls 0 and 1), then the file
+    // pointer after a seek (calls 2 and 3).
+    for call in 0..4 {
+        let (name, collective, pointer) = match call {
+            0 => ("MPI_File_iread_at", false, false),
+            1 => ("MPI_File_iread_at_all", true, false),
+            2 => ("MPI_File_iread", false, true),
+            _ => ("MPI_File_iread_all", true, true),
+        };
+        if pointer {
+            assert_eq!(
+                file_seek(fh, region(call, next), set),
+                region(call, next),
+                "seek to the next rank's region"
+            );
+        }
+        let mut got = [unread; K];
+        let mut request = null_request;
+        let rc = unsafe {
+            match (pointer, collective) {
+                (false, false) => ffi::MPI_File_iread_at(
+                    fh,
+                    region(call, next),
+                    got.as_mut_ptr().cast(),
+                    k,
+                    int32,
+                    &mut request,
+                ),
+                (false, true) => ffi::MPI_File_iread_at_all(
+                    fh,
+                    region(call, next),
+                    got.as_mut_ptr().cast(),
+                    k,
+                    int32,
+                    &mut request,
+                ),
+                (true, false) => {
+                    ffi::MPI_File_iread(fh, got.as_mut_ptr().cast(), k, int32, &mut request)
+                }
+                (true, true) => {
+                    ffi::MPI_File_iread_all(fh, got.as_mut_ptr().cast(), k, int32, &mut request)
+                }
+            }
+        };
+        check(rc, name);
+        let status = wait_io(&mut request, name);
+        assert_eq!(counts(&status, int32), (k, k), "{name} counts");
+        assert_eq!(
+            got.to_vec(),
+            written(next, call),
+            "{name}: the next rank's values"
+        );
+    }
+
+    // 4. Two requests outstanding at once: a write of a fresh region (call 4) and a read of the
+    // next rank's call 1 region, which is not touched by any write now.
+    let data = written(rank, 4);
+    let mut got = [unread; K];
+    let mut wreq = null_request;
+    let mut rreq = null_request;
+    check(
+        unsafe {
+            ffi::MPI_File_iwrite_at(
+                fh,
+                region(4, rank),
+                data.as_ptr().cast(),
+                k,
+                int32,
+                &mut wreq,
+            )
+        },
+        "MPI_File_iwrite_at (outstanding)",
+    );
+    check(
+        unsafe {
+            ffi::MPI_File_iread_at(
+                fh,
+                region(1, next),
+                got.as_mut_ptr().cast(),
+                k,
+                int32,
+                &mut rreq,
+            )
+        },
+        "MPI_File_iread_at (outstanding)",
+    );
+    assert_ne!(wreq, rreq, "two outstanding requests are distinct handles");
+    let rstatus = wait_io(&mut rreq, "MPI_Wait (outstanding read)");
+    assert_eq!(counts(&rstatus, int32), (k, k), "outstanding read counts");
+    assert_eq!(
+        got.to_vec(),
+        written(next, 1),
+        "outstanding read: the next rank's values"
+    );
+    let wstatus = wait_io(&mut wreq, "MPI_Wait (outstanding write)");
+    assert_eq!(counts(&wstatus, int32), (k, k), "outstanding write counts");
+    publish();
+    let mut got = [unread; K];
+    let mut request = null_request;
+    check(
+        unsafe {
+            ffi::MPI_File_iread_at(
+                fh,
+                region(4, next),
+                got.as_mut_ptr().cast(),
+                k,
+                int32,
+                &mut request,
+            )
+        },
+        "MPI_File_iread_at (fresh region)",
+    );
+    let status = wait_io(&mut request, "MPI_Wait (fresh region)");
+    assert_eq!(counts(&status, int32), (k, k), "fresh region counts");
+    assert_eq!(
+        got.to_vec(),
+        written(next, 4),
+        "the fresh region of the next rank"
+    );
+
+    file_close(&mut fh);
+    comm.barrier();
+    if rank == 0 {
+        let name = c_path(&shared);
+        check(
+            unsafe { ffi::MPI_File_delete(name.as_ptr(), info_null) },
+            "MPI_File_delete",
+        );
+        assert!(!shared.exists(), "MPI_File_delete removed the file");
+    }
     comm.barrier();
 }
 

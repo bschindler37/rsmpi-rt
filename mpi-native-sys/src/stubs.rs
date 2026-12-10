@@ -165,48 +165,6 @@ pub unsafe fn MPI_File_get_position_shared(fh: MPI_File, offset: *mut MPI_Offset
     crate::stub("MPI_File_get_position_shared")
 }
 
-pub unsafe fn MPI_File_iread(
-    fh: MPI_File,
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iread")
-}
-
-pub unsafe fn MPI_File_iread_all(
-    fh: MPI_File,
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iread_all")
-}
-
-pub unsafe fn MPI_File_iread_at(
-    fh: MPI_File,
-    offset: MPI_Offset,
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iread_at")
-}
-
-pub unsafe fn MPI_File_iread_at_all(
-    fh: MPI_File,
-    offset: MPI_Offset,
-    buf: *mut c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iread_at_all")
-}
-
 pub unsafe fn MPI_File_iread_shared(
     fh: MPI_File,
     buf: *mut c_void,
@@ -215,48 +173,6 @@ pub unsafe fn MPI_File_iread_shared(
     request: *mut MPI_Request,
 ) -> c_int {
     crate::stub("MPI_File_iread_shared")
-}
-
-pub unsafe fn MPI_File_iwrite(
-    fh: MPI_File,
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iwrite")
-}
-
-pub unsafe fn MPI_File_iwrite_all(
-    fh: MPI_File,
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iwrite_all")
-}
-
-pub unsafe fn MPI_File_iwrite_at(
-    fh: MPI_File,
-    offset: MPI_Offset,
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iwrite_at")
-}
-
-pub unsafe fn MPI_File_iwrite_at_all(
-    fh: MPI_File,
-    offset: MPI_Offset,
-    buf: *const c_void,
-    count: c_int,
-    datatype: MPI_Datatype,
-    request: *mut MPI_Request,
-) -> c_int {
-    crate::stub("MPI_File_iwrite_at_all")
 }
 
 pub unsafe fn MPI_File_iwrite_shared(
