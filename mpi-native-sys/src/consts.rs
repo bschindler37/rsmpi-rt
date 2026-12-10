@@ -77,6 +77,12 @@ pub struct Consts {
     pub any_source: c_int,
     pub any_tag: c_int,
     pub proc_null: c_int,
+    /// `MPI_ROOT`: the `root` argument of the process that sends in an inter-communicator
+    /// collective (MPI-4.1 section 6.2.3). MPICH `v4.3.2` `src/include/mpi.h.in` L537
+    /// `#define MPI_ROOT (-3)`; Open MPI `v5.0.10` `ompi/include/mpi.h.in` L536
+    /// `#define MPI_ROOT -4`; standard ABI `d224b2bf` `mpi.h` L327 `MPI_ROOT = -4`. All three
+    /// are integer literals, no family defines it as an expression.
+    pub root: c_int,
     pub undefined: c_int,
     pub thread_single: c_int,
     pub thread_funneled: c_int,
@@ -334,6 +340,8 @@ impl Consts {
                 any_source: -2,
                 any_tag: -1,
                 proc_null: -1,
+                // MPICH `v4.3.2` `mpi.h.in` L537: `MPI_ROOT (-3)`.
+                root: -3,
                 undefined: -32766,
                 thread_single: 0,
                 thread_funneled: 1,
@@ -538,6 +546,8 @@ impl Consts {
                 any_source: -1,
                 any_tag: -2,
                 proc_null: -3,
+                // Standard ABI `d224b2bf` `mpi.h` L327: `MPI_ROOT = -4`.
+                root: -4,
                 undefined: -32766,
                 thread_single: 0,
                 thread_funneled: 1024,
@@ -741,6 +751,8 @@ impl Consts {
                 any_source: -1,
                 any_tag: -1,
                 proc_null: -2,
+                // Open MPI `v5.0.10` `ompi/include/mpi.h.in` L536: `MPI_ROOT -4`.
+                root: -4,
                 undefined: -32766,
                 thread_single: 0,
                 thread_funneled: 1,
@@ -1044,6 +1056,11 @@ mod tests {
             (-2, -1, -1, -3)
         );
         assert_eq!((m.status_offsets.0, a.status_offsets.0), (8, 0));
+        // `MPI_ROOT` (drift-resistance only, the values repeat the table's literals): the scenario
+        // `intercomm` is what shows a library takes this value as the root of an inter-communicator
+        // broadcast.
+        let o = Consts::for_family(Family::OpenMpi, |_| 0);
+        assert_eq!((m.root, o.root, a.root), (-3, -4, -4));
         // `MPI_BSEND_OVERHEAD` (drift-resistance only, the values repeat the table's literals): the
         // scenario `request_lifecycle` is what shows a library accepts a buffer of that overhead.
         let o = Consts::for_family(Family::OpenMpi, |_| 0);

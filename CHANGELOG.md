@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+`mpi-native-sys` carries the inter-communicators that do not need dynamic processes: `MPI_Intercomm_create`,
+`MPI_Intercomm_merge`, `MPI_Comm_remote_group`, `MPI_Comm_disconnect` and `RSMPI_ROOT`(`_fn`). The first three are
+generated `ho` entries of `OUT_HANDLE_KINDS` like the communicator constructors, `MPI_Comm_disconnect` a generated `hio`
+entry (its `comm` is in/out and is set to `MPI_COMM_NULL`, MPI-4.1 section 11.10.4, which bars it only for
+`MPI_COMM_WORLD` and `MPI_COMM_SELF`). `RSMPI_ROOT` is a table value per family (new field `Consts::root`, header lines
+cited in `consts.rs`): -3 in MPICH, -4 in Open MPI and in the standard ABI. In the safe layer `InterCommunicator::remote_group`
+and `merge`, and the drop of an `InterCommunicator` (which calls `MPI_Comm_disconnect`), no longer panic; the safe layer
+has no constructor of an inter-communicator that does not spawn, so the new `intercomm` scenario builds one with the raw
+`MPI_Intercomm_create` and wraps it with `InterCommunicator::try_from_raw`. The scenario splits the world by rank parity,
+checks the remote group by world ranks, broadcasts over the inter-communicator from each side (the root passes
+`RSMPI_ROOT()`, the other processes of its group `RSMPI_PROC_NULL()`), checks the merged order and disconnects. Still
+stubs: `MPI_Comm_spawn`, `_spawn_multiple`, `_accept`, `_connect`, `_join` and their constants.
+
 `mpi-native-sys` carries the four split collective data-access pairs that are not ordered: `MPI_File_read_all_begin`
 and `_end`, `_read_at_all_begin` and `_end`, `_write_all_begin` and `_end`, `_write_at_all_begin` and `_end`. They are
 generated: the file handle is by value (kind `f`), `MPI_Offset` passes through, the `_begin` calls are entries of
@@ -72,6 +85,9 @@ scenario reaches each of them, and with them the topology queries `MPI_Topo_test
 `MPI_Dist_graph_neighbors_count` and `MPI_Dist_graph_neighbors`. `MPI_Comm_split_type` is checked for membership and
 key order only, not for which ranks share a node, and `MPI_Comm_get_info` for a usable handle, not for the hint that
 was set (an implementation may drop hints). The `handle-out` names that remain stubs, by group: the nonblocking
+collectives and `MPI_Comm_idup`, the persistent requests (`MPI_*_init`, `MPI_Start`), the derived datatypes, the windows,
+the dynamic processes, `MPI_Op_free`, and
+
 collectives and `MPI_Comm_idup`, the derived datatypes, the windows,
 the intercommunicators and dynamic processes (including `MPI_Comm_remote_group`), `MPI_Op_free`, and
 `MPI_Type_create_f90_*`.
@@ -331,7 +347,7 @@ the `RSMPI_*` constant accessors). `MPI_File` is a pointer handle in MPICH, so e
 function stays a stub until a dedicated MPI-IO change. `MPI_Aint_add` and `MPI_Aint_diff` are
 computed in Rust, since Open MPI implements them as macros. Integer constants pass through
 untranslated and must come from the `RSMPI_*` accessors; several of those (`MPI_MODE_*`,
-`MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`, `MPI_ROOT`, ...) are still stubs and panic at the
+`MPI_LOCK_*`, `MPI_SEEK_*`, `MPI_COMBINER_*`, ...) are still stubs and panic at the
 accessor. `Communicator::get_name` no longer reads an uninitialized buffer (a bug inherited from
 upstream rsmpi). The scenario
 script additionally checks that the loaded library exports every carried symbol.

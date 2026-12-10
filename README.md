@@ -121,6 +121,10 @@ back whatever the return code is, like `MPI_Wait`. The persistent point-to-point
 narrows an MPICH request array like `MPI_Waitall` and copies it back whatever the return code is. Every other call
 that writes an `MPI_Status` or takes a request stays a stub: `MPI_Status_c2f`/`_f2c` (the Fortran conversion) are
 not carried yet.
+Inter-communicators made from two intra-communicators are carried (scenario `intercomm`): `MPI_Intercomm_create`,
+`MPI_Intercomm_merge`, `MPI_Comm_remote_group`, `MPI_Comm_disconnect` and `RSMPI_ROOT`, the `root` argument of
+the sending process of an inter-communicator `MPI_Bcast`. The dynamic-process calls (`MPI_Comm_spawn`,
+`_spawn_multiple`, `_accept`, `_connect`, `_join`) stay stubs.
 MPI-IO is carried for the file calls that take or write no status, for the eight nonblocking data-access calls
 (`MPI_File_iread`, `_iread_all`, `_iread_at`, `_iread_at_all`, `_iwrite`, `_iwrite_all`, `_iwrite_at` and
 `_iwrite_at_all`, scenario `mpi_io_nonblocking`: the request is an `ho` out-handle, completed with `MPI_Wait`), for the
@@ -144,7 +148,7 @@ built without ROMIO exports no `MPI_File_*` symbol (unconfirmed: no CI lane runs
 `MPI_File_*` call raises `UnsupportedMpiCall` with `reason: NotExported` there. This is shown only
 with a patched copy of each lane's library, not with that build. Integer constants
 pass through untranslated, so take them from the `RSMPI_*` accessors; several (`MPI_LOCK_*`,
-`MPI_COMBINER_*` other than `MPI_COMBINER_NAMED`, `MPI_ROOT`, ...) are still stubs;
+`MPI_COMBINER_*` other than `MPI_COMBINER_NAMED`, ...) are still stubs;
 the error classes (`MPI_ERR_*`), the attribute keys and the type classes are carried. Every other name in `ffi` is a stub that panics with an `UnsupportedMpiCall` payload and
 increments `mpi_native_sys::stub_hits()`. `ci/run-native-scenarios.sh` runs the scenarios under
 `mpiexec` on whatever MPI library is installed (the lanes and versions CI runs are described in
